@@ -42,12 +42,14 @@ Implemented and tested:
 - New shows and runs use distinct session IDs. Opening a run selects its
   show. Live controls reject inactive targets, and LiveRunning blocks
   project and run switches.
+- Cue reorder requires each existing ID exactly once. Show creation,
+  stage changes and output target edits reject zero dimensions.
 
 Remaining:
 
 - Verify run revision handling across session switches and reconnects.
 - Verify that all mutations validate input before updating state, including
-  cue reorder, run creation and opening, warning overrides and output edits.
+  warning overrides, asset references and output target settings.
 - Complete operation logging, derived state rebuilds, preflight updates,
   autosave scheduling and event delivery across all mutation routes.
 - Verify persistence and broadcast behaviour for `preflight.changed`,

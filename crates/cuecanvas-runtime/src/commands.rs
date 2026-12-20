@@ -105,6 +105,7 @@ pub fn dispatch_command(
     let result = match envelope.command.as_str() {
         "project.createShow" => {
             let payload: CreateShowPayload = decode(envelope.payload)?;
+            validate_stage(&payload.stage)?;
             let mut show = empty_show(payload.name, payload.stage, &now);
             ensure_builtin_templates(&mut show);
             let run = new_run(&show);
@@ -131,6 +132,7 @@ pub fn dispatch_command(
                 payload.show_definition_id.as_deref(),
                 envelope.expected_revision,
             )?;
+            validate_stage(&payload.stage)?;
             show.stage = payload.stage.clone();
             for target in &mut show.output_targets {
                 target.stage = payload.stage.clone();
@@ -160,6 +162,13 @@ pub fn dispatch_command(
                 payload.show_definition_id.as_deref(),
                 envelope.expected_revision,
             )?;
+            validate_stage(&payload.output_target.stage)?;
+            if payload.output_target.id.trim().is_empty() {
+                return Err(CommandError::new(
+                    StatusCode::BAD_REQUEST,
+                    "Output target ID is required",
+                ));
+            }
             if let Some(existing) = show
                 .output_targets
                 .iter_mut()
@@ -277,6 +286,12 @@ pub fn dispatch_command(
                 payload.show_definition_id.as_deref(),
                 envelope.expected_revision,
             )?;
+            if payload.cue.id.trim().is_empty() {
+                return Err(CommandError::new(
+                    StatusCode::BAD_REQUEST,
+                    "Cue ID is required",
+                ));
+            }
             upsert_cue(show, payload.cue.clone());
             let show_id = show.id.clone();
             touch_show(state, &show_id, &now, false);
@@ -1223,6 +1238,16 @@ fn push_operation(
     }
 }
 
+fn validate_stage(stage: &Stage) -> Result<(), CommandError> {
+    if stage.width == 0 || stage.height == 0 {
+        return Err(CommandError::new(
+            StatusCode::BAD_REQUEST,
+            "Stage width and height must be positive",
+        ));
+    }
+    Ok(())
+}
+
 fn empty_show(name: String, stage: Stage, now: &str) -> ShowDefinition {
     let output_target = OutputTarget {
         id: "output-program-obs".to_string(),
@@ -1287,7 +1312,13 @@ fn reorder_cues(cues: &mut Vec<Cue>, cue_ids: &[String]) -> Result<(), CommandEr
         .map(|cue| cue.id.as_str())
         .collect::<BTreeSet<_>>();
     let requested_ids = cue_ids.iter().map(String::as_str).collect::<BTreeSet<_>>();
-    if existing_ids != requested_ids {
+    if existing_ids.len() != cues.len() {
+        return Err(CommandError::new(
+            StatusCode::CONFLICT,
+            "Cue sheet contains duplicate IDs",
+        ));
+    }
+    if requested_ids.len() != cue_ids.len() || existing_ids != requested_ids {
         return Err(CommandError::new(
             StatusCode::BAD_REQUEST,
             "cueIds must contain every existing cue exactly once",
