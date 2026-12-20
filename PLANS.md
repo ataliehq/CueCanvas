@@ -30,20 +30,28 @@ Not complete:
 
 Goal: make Runtime the explicit command/state owner for all MVP operations.
 
-- Add a runtime command dispatcher/state actor for all mutations.
-- Route every mutating operation through actor validation, expected revision
-  checks, idempotency, live-state policy, operation logging, derived-state
-  rebuild, preflight update, autosave scheduling, and event broadcast.
-- Add explicit commands for show creation, stage/output updates, run session
-  creation/opening, cue CRUD/reorder, template instance CRUD, typed entity CRUD,
-  warning overrides, and live state transitions.
-- Persist and broadcast `preflight.changed`, `operation.logged`,
-  `overlay.connectionChanged`, `overlay.rendered`, `runtime.error`, and
-  `autosave.changed` events.
-- Enforce Live Mode restrictions for destructive template, data, cue, asset, and
-  output edits.
-- Add Runtime API schema snapshots and generated TypeScript contract outputs, or
-  another deterministic contract-checking path.
+Implemented and tested:
+
+- The editor dispatcher validates the local actor before retries. Take,
+  Clear, Blackout and Restore require keys. Saved run results support
+  retries without repeating Program changes or broadcasts.
+- Show edits check the revision of the selected show. The editor and
+  runtime share entity fixtures for People, Sessions and Sponsors.
+- A [schema snapshot](docs/runtime-api.md#editor-command-contract) checks
+  changes to Rust protocol types. TypeScript checks editor command names.
+
+Remaining:
+
+- Check run-specific revisions and Live Mode restrictions for explicit
+  session targets. Cover switching shows and opening packages while live.
+- Verify that all mutations validate input before updating state, including
+  cue reorder, run creation and opening, warning overrides and output edits.
+- Complete operation logging, derived state rebuilds, preflight updates,
+  autosave scheduling and event delivery across all mutation routes.
+- Verify persistence and broadcast behaviour for `preflight.changed`,
+  `operation.logged`, `overlay.connectionChanged`, `overlay.rendered`,
+  `runtime.error` and `autosave.changed`.
+- Extend shared payload and response fixtures beyond entity edits.
 
 Verification gate:
 

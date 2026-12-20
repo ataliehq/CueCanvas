@@ -1,0 +1,2490 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "RuntimeContract",
+  "type": "object",
+  "required": [
+    "commands",
+    "cueStill",
+    "envelope",
+    "event",
+    "health",
+    "persistenceRequest",
+    "persistenceResponse",
+    "preflight",
+    "response"
+  ],
+  "properties": {
+    "commands": {
+      "$ref": "#/definitions/CommandPayloads"
+    },
+    "envelope": {
+      "$ref": "#/definitions/CommandEnvelope_for_AnyValue"
+    },
+    "response": {
+      "$ref": "#/definitions/RuntimeCommandResponse"
+    },
+    "event": {
+      "$ref": "#/definitions/RuntimeEvent"
+    },
+    "health": {
+      "$ref": "#/definitions/HealthResponse"
+    },
+    "preflight": {
+      "$ref": "#/definitions/PreflightState"
+    },
+    "persistenceRequest": {
+      "$ref": "#/definitions/ProjectPersistenceRequest"
+    },
+    "persistenceResponse": {
+      "$ref": "#/definitions/ProjectPersistenceResponse"
+    },
+    "cueStill": {
+      "$ref": "#/definitions/CueStillPayload"
+    }
+  },
+  "definitions": {
+    "CommandPayloads": {
+      "type": "object",
+      "required": [
+        "cue.bulkGenerate",
+        "cue.delete",
+        "cue.previewStill",
+        "cue.reorder",
+        "cue.upsert",
+        "data.import",
+        "entity.delete",
+        "entity.upsert",
+        "live.blackout",
+        "live.clear",
+        "live.previewCue",
+        "live.restore",
+        "live.take",
+        "live.testPattern",
+        "live.transition",
+        "project.createShow",
+        "run.create",
+        "run.open",
+        "show.updateOutputTarget",
+        "show.updateStage",
+        "templateInstance.delete",
+        "templateInstance.upsert",
+        "warningOverride.upsert"
+      ],
+      "properties": {
+        "project.createShow": {
+          "$ref": "#/definitions/CreateShowPayload"
+        },
+        "show.updateStage": {
+          "$ref": "#/definitions/UpdateStagePayload"
+        },
+        "show.updateOutputTarget": {
+          "$ref": "#/definitions/UpdateOutputTargetPayload"
+        },
+        "run.create": true,
+        "run.open": {
+          "$ref": "#/definitions/RunSessionPayload"
+        },
+        "cue.upsert": {
+          "$ref": "#/definitions/CuePayload"
+        },
+        "cue.delete": {
+          "$ref": "#/definitions/DeleteCuePayload"
+        },
+        "cue.reorder": {
+          "$ref": "#/definitions/ReorderCuesPayload"
+        },
+        "cue.bulkGenerate": {
+          "$ref": "#/definitions/BulkGenerateCuesPayload"
+        },
+        "cue.previewStill": {
+          "$ref": "#/definitions/CueStillRequestPayload"
+        },
+        "templateInstance.upsert": {
+          "$ref": "#/definitions/TemplateInstancePayload"
+        },
+        "templateInstance.delete": {
+          "$ref": "#/definitions/DeleteTemplateInstancePayload"
+        },
+        "entity.upsert": {
+          "$ref": "#/definitions/TypedEntityPayload"
+        },
+        "entity.delete": {
+          "$ref": "#/definitions/DeleteTypedEntityPayload"
+        },
+        "data.import": {
+          "$ref": "#/definitions/DataImportPayload"
+        },
+        "warningOverride.upsert": {
+          "$ref": "#/definitions/WarningOverridePayload"
+        },
+        "live.transition": {
+          "$ref": "#/definitions/LiveStateTransitionPayload"
+        },
+        "live.previewCue": {
+          "$ref": "#/definitions/PreviewCuePayload"
+        },
+        "live.take": {
+          "$ref": "#/definitions/TakePayload"
+        },
+        "live.clear": {
+          "$ref": "#/definitions/EmergencyLivePayload"
+        },
+        "live.blackout": {
+          "$ref": "#/definitions/EmergencyLivePayload"
+        },
+        "live.restore": {
+          "$ref": "#/definitions/EmergencyLivePayload"
+        },
+        "live.testPattern": {
+          "$ref": "#/definitions/TestPatternPayload"
+        }
+      }
+    },
+    "CreateShowPayload": {
+      "type": "object",
+      "required": ["name", "stage"],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "stage": {
+          "$ref": "#/definitions/Stage"
+        }
+      }
+    },
+    "Stage": {
+      "type": "object",
+      "required": ["height", "width"],
+      "properties": {
+        "width": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        },
+        "height": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        }
+      }
+    },
+    "UpdateStagePayload": {
+      "type": "object",
+      "required": ["stage"],
+      "properties": {
+        "showDefinitionId": {
+          "type": ["string", "null"]
+        },
+        "stage": {
+          "$ref": "#/definitions/Stage"
+        }
+      }
+    },
+    "UpdateOutputTargetPayload": {
+      "type": "object",
+      "required": ["outputTarget"],
+      "properties": {
+        "showDefinitionId": {
+          "type": ["string", "null"]
+        },
+        "outputTarget": {
+          "$ref": "#/definitions/OutputTarget"
+        }
+      }
+    },
+    "OutputTarget": {
+      "type": "object",
+      "required": ["id", "kind", "name", "origin", "overlayUrl", "stage"],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/definitions/OutputTargetKind"
+        },
+        "stage": {
+          "$ref": "#/definitions/Stage"
+        },
+        "overlayUrl": {
+          "type": "string"
+        },
+        "origin": {
+          "$ref": "#/definitions/Origin"
+        },
+        "extensions": {
+          "default": {},
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    },
+    "OutputTargetKind": {
+      "type": "string",
+      "enum": ["obsBrowserSource", "embeddedPreview"]
+    },
+    "Origin": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["kind"],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": ["user"]
+            },
+            "user_id": {
+              "type": ["string", "null"]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind"],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": ["system"]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "plugin_id", "plugin_version"],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": ["plugin"]
+            },
+            "plugin_id": {
+              "type": "string"
+            },
+            "plugin_version": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "source"],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": ["import"]
+            },
+            "source": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "migration_id"],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": ["migration"]
+            },
+            "migration_id": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    "RunSessionPayload": {
+      "type": "object",
+      "properties": {
+        "runSession": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/RunSession"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "runSessionId": {
+          "type": ["string", "null"]
+        }
+      }
+    },
+    "RunSession": {
+      "type": "object",
+      "required": [
+        "id",
+        "liveState",
+        "obsHealth",
+        "outputConnectionState",
+        "overlayHealth",
+        "revisions",
+        "showDefinitionId",
+        "showDefinitionRevision"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "showDefinitionId": {
+          "type": "string"
+        },
+        "showDefinitionRevision": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "liveState": {
+          "$ref": "#/definitions/LiveState"
+        },
+        "previewSnapshot": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/PreviewSnapshot"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "programSnapshot": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ProgramSnapshot"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "retainedProgramSnapshot": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ProgramSnapshot"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "outputConnectionState": {
+          "$ref": "#/definitions/ConnectionState"
+        },
+        "obsHealth": {
+          "$ref": "#/definitions/HealthStatus"
+        },
+        "overlayHealth": {
+          "$ref": "#/definitions/HealthStatus"
+        },
+        "warningOverrides": {
+          "default": {},
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "operationLog": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/OperationLogEntry"
+          }
+        },
+        "revisions": {
+          "$ref": "#/definitions/RunRevisions"
+        },
+        "liveCommandResults": {
+          "default": {},
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/ProgramSnapshot"
+          }
+        },
+        "runSettings": {
+          "default": null
+        },
+        "extensions": {
+          "default": {},
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    },
+    "LiveState": {
+      "type": "string",
+      "enum": [
+        "setup",
+        "rehearsal",
+        "preflightReady",
+        "liveArmed",
+        "liveRunning",
+        "outputDegraded",
+        "recovering",
+        "ended"
+      ]
+    },
+    "PreviewSnapshot": {
+      "type": "object",
+      "required": [
+        "createdAt",
+        "id",
+        "originChain",
+        "overlayState",
+        "preflightResult",
+        "previewRevision",
+        "resolvedData",
+        "runSessionId",
+        "showDefinitionId",
+        "showDefinitionRevision",
+        "sourceCueId"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "runSessionId": {
+          "type": "string"
+        },
+        "showDefinitionId": {
+          "type": "string"
+        },
+        "showDefinitionRevision": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "sourceCueId": {
+          "type": "string"
+        },
+        "previewRevision": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "createdAt": {
+          "type": "string"
+        },
+        "originChain": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Origin"
+          }
+        },
+        "resolvedData": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "overlayState": {
+          "$ref": "#/definitions/OverlayState"
+        },
+        "preflightResult": {
+          "$ref": "#/definitions/PreflightResult"
+        }
+      }
+    },
+    "OverlayState": {
+      "type": "object",
+      "required": ["items", "protocolVersion", "stage"],
+      "properties": {
+        "protocolVersion": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        },
+        "stage": {
+          "$ref": "#/definitions/Stage"
+        },
+        "programRevision": {
+          "type": ["integer", "null"],
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/OverlayItem"
+          }
+        }
+      }
+    },
+    "OverlayItem": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "frame",
+            "id",
+            "kind",
+            "slotKey",
+            "style",
+            "templateInstanceId",
+            "text",
+            "zIndex"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": ["text"]
+            },
+            "id": {
+              "type": "string"
+            },
+            "templateInstanceId": {
+              "type": "string"
+            },
+            "slotKey": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "frame": {
+              "$ref": "#/definitions/Rect"
+            },
+            "zIndex": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "style": {
+              "$ref": "#/definitions/TextStyle"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "assetId",
+            "fit",
+            "frame",
+            "id",
+            "kind",
+            "slotKey",
+            "templateInstanceId",
+            "zIndex"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": ["image"]
+            },
+            "id": {
+              "type": "string"
+            },
+            "templateInstanceId": {
+              "type": "string"
+            },
+            "slotKey": {
+              "type": "string"
+            },
+            "assetId": {
+              "type": "string"
+            },
+            "frame": {
+              "$ref": "#/definitions/Rect"
+            },
+            "zIndex": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "fit": {
+              "$ref": "#/definitions/ImageFit"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["frame", "id", "kind", "style", "zIndex"],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": ["rect"]
+            },
+            "id": {
+              "type": "string"
+            },
+            "frame": {
+              "$ref": "#/definitions/Rect"
+            },
+            "zIndex": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "style": {
+              "$ref": "#/definitions/RectStyle"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind"],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": ["clear"]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind"],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": ["blackout"]
+            }
+          }
+        }
+      ]
+    },
+    "Rect": {
+      "type": "object",
+      "required": ["height", "width", "x", "y"],
+      "properties": {
+        "x": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "y": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "width": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        },
+        "height": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        }
+      }
+    },
+    "TextStyle": {
+      "type": "object",
+      "required": ["color", "fontFamily", "fontSize", "weight"],
+      "properties": {
+        "fontFamily": {
+          "type": "string"
+        },
+        "fontSize": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        },
+        "color": {
+          "type": "string"
+        },
+        "weight": {
+          "$ref": "#/definitions/FontWeight"
+        }
+      }
+    },
+    "FontWeight": {
+      "type": "string",
+      "enum": ["regular", "semibold", "bold"]
+    },
+    "ImageFit": {
+      "type": "string",
+      "enum": ["cover", "contain"]
+    },
+    "RectStyle": {
+      "type": "object",
+      "required": ["fill", "opacity"],
+      "properties": {
+        "fill": {
+          "type": "string"
+        },
+        "opacity": {
+          "type": "integer",
+          "format": "uint8",
+          "minimum": 0.0
+        }
+      }
+    },
+    "PreflightResult": {
+      "type": "object",
+      "required": ["items"],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PreflightItem"
+          }
+        }
+      }
+    },
+    "PreflightItem": {
+      "type": "object",
+      "required": ["message", "ruleId", "scope", "severity", "source"],
+      "properties": {
+        "ruleId": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/definitions/Origin"
+        },
+        "severity": {
+          "$ref": "#/definitions/PreflightSeverity"
+        },
+        "scope": {
+          "$ref": "#/definitions/PreflightScope"
+        },
+        "message": {
+          "type": "string"
+        },
+        "fixActions": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FixAction"
+          }
+        }
+      }
+    },
+    "PreflightSeverity": {
+      "type": "string",
+      "enum": ["error", "warning", "info"]
+    },
+    "PreflightScope": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["kind"],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": ["show"]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["cue_id", "kind"],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": ["cue"]
+            },
+            "cue_id": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "template_instance_id"],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": ["templateInstance"]
+            },
+            "template_instance_id": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "output_target_id"],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": ["outputTarget"]
+            },
+            "output_target_id": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    "FixAction": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["kind"],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": ["openAssetResolver"]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind"],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": ["refreshPreview"]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["cue_id", "kind"],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": ["selectCue"]
+            },
+            "cue_id": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    "ProgramSnapshot": {
+      "type": "object",
+      "required": [
+        "createdAt",
+        "id",
+        "originChain",
+        "outputTargetId",
+        "overlayState",
+        "programRevision",
+        "resolvedData",
+        "runSessionId",
+        "showDefinitionId",
+        "showDefinitionRevision",
+        "sourceCueId",
+        "sourcePreviewSnapshotId"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "runSessionId": {
+          "type": "string"
+        },
+        "showDefinitionId": {
+          "type": "string"
+        },
+        "showDefinitionRevision": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "sourcePreviewSnapshotId": {
+          "type": "string"
+        },
+        "sourceCueId": {
+          "type": "string"
+        },
+        "programRevision": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "createdAt": {
+          "type": "string"
+        },
+        "resolvedData": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "overlayState": {
+          "$ref": "#/definitions/OverlayState"
+        },
+        "assetManifest": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "originChain": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Origin"
+          }
+        },
+        "outputTargetId": {
+          "type": "string"
+        }
+      }
+    },
+    "ConnectionState": {
+      "type": "string",
+      "enum": ["disconnected", "connected", "degraded"]
+    },
+    "HealthStatus": {
+      "type": "object",
+      "required": ["status"],
+      "properties": {
+        "status": {
+          "$ref": "#/definitions/HealthLevel"
+        },
+        "messages": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "HealthLevel": {
+      "type": "string",
+      "enum": ["unknown", "healthy", "warning", "error"]
+    },
+    "OperationLogEntry": {
+      "type": "object",
+      "required": ["action", "actor", "at", "id", "message"],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "at": {
+          "type": "string"
+        },
+        "actor": {
+          "$ref": "#/definitions/Actor"
+        },
+        "action": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "previewRevision": {
+          "type": ["integer", "null"],
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "programRevision": {
+          "type": ["integer", "null"],
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "idempotencyKey": {
+          "type": ["string", "null"]
+        }
+      }
+    },
+    "Actor": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["kind", "user_id"],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": ["user"]
+            },
+            "user_id": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind"],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": ["system"]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "plugin_id", "plugin_version"],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": ["plugin"]
+            },
+            "plugin_id": {
+              "type": "string"
+            },
+            "plugin_version": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["input_key", "kind"],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": ["externalInput"]
+            },
+            "input_key": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "migration_id"],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": ["migration"]
+            },
+            "migration_id": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind"],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": ["recovery"]
+            }
+          }
+        }
+      ]
+    },
+    "RunRevisions": {
+      "type": "object",
+      "required": [
+        "dataRevision",
+        "previewRevision",
+        "programRevision",
+        "projectRevision",
+        "runtimeRevision",
+        "showDefinitionRevision"
+      ],
+      "properties": {
+        "projectRevision": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "showDefinitionRevision": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "dataRevision": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "previewRevision": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "programRevision": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "runtimeRevision": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        }
+      }
+    },
+    "CuePayload": {
+      "type": "object",
+      "required": ["cue"],
+      "properties": {
+        "showDefinitionId": {
+          "type": ["string", "null"]
+        },
+        "cue": {
+          "$ref": "#/definitions/Cue"
+        }
+      }
+    },
+    "Cue": {
+      "type": "object",
+      "required": [
+        "cueType",
+        "id",
+        "mode",
+        "name",
+        "number",
+        "origin",
+        "transition"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "number": {
+          "type": "string"
+        },
+        "segment": {
+          "type": ["string", "null"]
+        },
+        "name": {
+          "type": "string"
+        },
+        "mode": {
+          "$ref": "#/definitions/CueMode"
+        },
+        "cueType": {
+          "$ref": "#/definitions/TemplateKind"
+        },
+        "entityRefs": {
+          "default": {},
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/EntityRef"
+          }
+        },
+        "slotOverrides": {
+          "default": {},
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "templateStates": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/TemplateState"
+          }
+        },
+        "transition": {
+          "$ref": "#/definitions/Transition"
+        },
+        "operatorNotes": {
+          "type": ["string", "null"]
+        },
+        "origin": {
+          "$ref": "#/definitions/Origin"
+        },
+        "extensions": {
+          "default": {},
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    },
+    "CueMode": {
+      "type": "string",
+      "enum": ["absolute"]
+    },
+    "TemplateKind": {
+      "type": "string",
+      "enum": [
+        "lowerThird",
+        "sessionTitle",
+        "speakerCard",
+        "sponsorBug",
+        "breakScreen"
+      ]
+    },
+    "EntityRef": {
+      "type": "object",
+      "required": ["entityId", "entityType"],
+      "properties": {
+        "entityType": {
+          "$ref": "#/definitions/EntityType"
+        },
+        "entityId": {
+          "type": "string"
+        }
+      }
+    },
+    "EntityType": {
+      "type": "string",
+      "enum": ["people", "sessions", "sponsors"]
+    },
+    "TemplateState": {
+      "type": "object",
+      "required": ["templateInstanceId", "visible"],
+      "properties": {
+        "templateInstanceId": {
+          "type": "string"
+        },
+        "visible": {
+          "type": "boolean"
+        }
+      }
+    },
+    "Transition": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["kind"],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": ["cut"]
+            }
+          }
+        }
+      ]
+    },
+    "DeleteCuePayload": {
+      "type": "object",
+      "required": ["cueId"],
+      "properties": {
+        "showDefinitionId": {
+          "type": ["string", "null"]
+        },
+        "cueId": {
+          "type": "string"
+        }
+      }
+    },
+    "ReorderCuesPayload": {
+      "type": "object",
+      "required": ["cueIds"],
+      "properties": {
+        "showDefinitionId": {
+          "type": ["string", "null"]
+        },
+        "cueIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "BulkGenerateCuesPayload": {
+      "type": "object",
+      "required": ["entityType"],
+      "properties": {
+        "showDefinitionId": {
+          "type": ["string", "null"]
+        },
+        "entityType": {
+          "$ref": "#/definitions/EntityType"
+        }
+      }
+    },
+    "CueStillRequestPayload": {
+      "type": "object",
+      "required": ["cueId"],
+      "properties": {
+        "showDefinitionId": {
+          "type": ["string", "null"]
+        },
+        "cueId": {
+          "type": "string"
+        }
+      }
+    },
+    "TemplateInstancePayload": {
+      "type": "object",
+      "required": ["templateInstance"],
+      "properties": {
+        "showDefinitionId": {
+          "type": ["string", "null"]
+        },
+        "templateInstance": {
+          "$ref": "#/definitions/TemplateInstance"
+        }
+      }
+    },
+    "TemplateInstance": {
+      "type": "object",
+      "required": [
+        "frame",
+        "id",
+        "name",
+        "origin",
+        "templateDefinitionId",
+        "templateVersionPolicy",
+        "variantId",
+        "visibleByDefault",
+        "zIndex"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "templateDefinitionId": {
+          "type": "string"
+        },
+        "templateVersionPolicy": {
+          "$ref": "#/definitions/TemplateVersionPolicy"
+        },
+        "frame": {
+          "$ref": "#/definitions/Rect"
+        },
+        "zIndex": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "variantId": {
+          "type": "string"
+        },
+        "slotBindings": {
+          "default": {},
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/SlotBinding"
+          }
+        },
+        "visibleByDefault": {
+          "type": "boolean"
+        },
+        "origin": {
+          "$ref": "#/definitions/Origin"
+        },
+        "extensions": {
+          "default": {},
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    },
+    "TemplateVersionPolicy": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": ["latestCompatible"]
+        },
+        {
+          "type": "object",
+          "required": ["pinned"],
+          "properties": {
+            "pinned": {
+              "type": "object",
+              "required": ["version"],
+              "properties": {
+                "version": {
+                  "type": "integer",
+                  "format": "uint32",
+                  "minimum": 0.0
+                }
+              }
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "SlotBinding": {
+      "type": "object",
+      "required": ["entityType", "field"],
+      "properties": {
+        "entityType": {
+          "$ref": "#/definitions/EntityType"
+        },
+        "field": {
+          "type": "string"
+        }
+      }
+    },
+    "DeleteTemplateInstancePayload": {
+      "type": "object",
+      "required": ["templateInstanceId"],
+      "properties": {
+        "showDefinitionId": {
+          "type": ["string", "null"]
+        },
+        "templateInstanceId": {
+          "type": "string"
+        }
+      }
+    },
+    "TypedEntityPayload": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["entity", "entityType"],
+          "properties": {
+            "entityType": {
+              "type": "string",
+              "enum": ["people"]
+            },
+            "showDefinitionId": {
+              "type": ["string", "null"]
+            },
+            "entity": {
+              "$ref": "#/definitions/Person"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["entity", "entityType"],
+          "properties": {
+            "entityType": {
+              "type": "string",
+              "enum": ["sessions"]
+            },
+            "showDefinitionId": {
+              "type": ["string", "null"]
+            },
+            "entity": {
+              "$ref": "#/definitions/Session"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["entity", "entityType"],
+          "properties": {
+            "entityType": {
+              "type": "string",
+              "enum": ["sponsors"]
+            },
+            "showDefinitionId": {
+              "type": ["string", "null"]
+            },
+            "entity": {
+              "$ref": "#/definitions/Sponsor"
+            }
+          }
+        }
+      ]
+    },
+    "Person": {
+      "type": "object",
+      "required": ["displayName", "id", "origin"],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "role": {
+          "type": ["string", "null"]
+        },
+        "organization": {
+          "type": ["string", "null"]
+        },
+        "photo": {
+          "type": ["string", "null"]
+        },
+        "origin": {
+          "$ref": "#/definitions/Origin"
+        },
+        "extensions": {
+          "default": {},
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    },
+    "Session": {
+      "type": "object",
+      "required": ["id", "origin", "title"],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "track": {
+          "type": ["string", "null"]
+        },
+        "startTime": {
+          "type": ["string", "null"]
+        },
+        "speakerRefs": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "origin": {
+          "$ref": "#/definitions/Origin"
+        },
+        "extensions": {
+          "default": {},
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    },
+    "Sponsor": {
+      "type": "object",
+      "required": ["id", "name", "origin"],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "logo": {
+          "type": ["string", "null"]
+        },
+        "tier": {
+          "type": ["string", "null"]
+        },
+        "origin": {
+          "$ref": "#/definitions/Origin"
+        },
+        "extensions": {
+          "default": {},
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    },
+    "DeleteTypedEntityPayload": {
+      "type": "object",
+      "required": ["entityId", "entityType"],
+      "properties": {
+        "showDefinitionId": {
+          "type": ["string", "null"]
+        },
+        "entityType": {
+          "$ref": "#/definitions/EntityType"
+        },
+        "entityId": {
+          "type": "string"
+        }
+      }
+    },
+    "DataImportPayload": {
+      "type": "object",
+      "required": ["content", "entityType", "format", "mappings", "sourceName"],
+      "properties": {
+        "entityType": {
+          "$ref": "#/definitions/EntityType"
+        },
+        "sourceName": {
+          "type": "string"
+        },
+        "format": {
+          "$ref": "#/definitions/DelimitedFormat"
+        },
+        "content": {
+          "type": "string"
+        },
+        "mappings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ColumnMapping"
+          }
+        },
+        "replaceExisting": {
+          "default": false,
+          "type": "boolean"
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ImportMode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "DelimitedFormat": {
+      "type": "string",
+      "enum": ["csv", "tsv"]
+    },
+    "ColumnMapping": {
+      "type": "object",
+      "required": ["source", "target"],
+      "properties": {
+        "source": {
+          "type": "string"
+        },
+        "target": {
+          "type": "string"
+        }
+      }
+    },
+    "ImportMode": {
+      "type": "string",
+      "enum": ["append", "replace", "merge"]
+    },
+    "WarningOverridePayload": {
+      "type": "object",
+      "required": ["valueHash", "warningKey"],
+      "properties": {
+        "runSessionId": {
+          "type": ["string", "null"]
+        },
+        "warningKey": {
+          "type": "string"
+        },
+        "valueHash": {
+          "type": "string"
+        }
+      }
+    },
+    "LiveStateTransitionPayload": {
+      "type": "object",
+      "required": ["liveState"],
+      "properties": {
+        "runSessionId": {
+          "type": ["string", "null"]
+        },
+        "liveState": {
+          "$ref": "#/definitions/LiveState"
+        }
+      }
+    },
+    "PreviewCuePayload": {
+      "type": "object",
+      "required": ["cueId"],
+      "properties": {
+        "runSessionId": {
+          "type": ["string", "null"]
+        },
+        "cueId": {
+          "type": "string"
+        }
+      }
+    },
+    "TakePayload": {
+      "type": "object",
+      "required": [
+        "expectedProgramRevision",
+        "outputTargetId",
+        "previewRevision",
+        "previewSnapshotId"
+      ],
+      "properties": {
+        "runSessionId": {
+          "type": ["string", "null"]
+        },
+        "outputTargetId": {
+          "type": "string"
+        },
+        "previewSnapshotId": {
+          "type": "string"
+        },
+        "previewRevision": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "expectedProgramRevision": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        }
+      }
+    },
+    "EmergencyLivePayload": {
+      "type": "object",
+      "required": ["outputTargetId"],
+      "properties": {
+        "runSessionId": {
+          "type": ["string", "null"]
+        },
+        "outputTargetId": {
+          "type": "string"
+        }
+      }
+    },
+    "TestPatternPayload": {
+      "type": "object",
+      "required": ["outputTargetId"],
+      "properties": {
+        "runSessionId": {
+          "type": ["string", "null"]
+        },
+        "outputTargetId": {
+          "type": "string"
+        }
+      }
+    },
+    "CommandEnvelope_for_AnyValue": {
+      "type": "object",
+      "required": ["actor", "command", "payload"],
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "actor": {
+          "$ref": "#/definitions/Actor"
+        },
+        "expectedRevision": {
+          "type": ["integer", "null"],
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "idempotencyKey": {
+          "type": ["string", "null"]
+        },
+        "payload": true
+      }
+    },
+    "RuntimeCommandResponse": {
+      "type": "object",
+      "required": ["command", "result", "revision"],
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "result": true
+      }
+    },
+    "RuntimeEvent": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["event", "payload", "revision", "source"],
+          "properties": {
+            "event": {
+              "type": "string",
+              "enum": ["previewChanged"]
+            },
+            "source": {
+              "$ref": "#/definitions/Actor"
+            },
+            "revision": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "payload": {
+              "$ref": "#/definitions/PreviewSnapshot"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["event", "payload", "revision", "source"],
+          "properties": {
+            "event": {
+              "type": "string",
+              "enum": ["programChanged"]
+            },
+            "source": {
+              "$ref": "#/definitions/Actor"
+            },
+            "revision": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "payload": {
+              "$ref": "#/definitions/ProgramSnapshot"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["event", "payload", "sequence"],
+          "properties": {
+            "event": {
+              "type": "string",
+              "enum": ["overlaySnapshot"]
+            },
+            "sequence": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "payload": {
+              "$ref": "#/definitions/OverlayState"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["event", "payload", "revision", "source"],
+          "properties": {
+            "event": {
+              "type": "string",
+              "enum": ["operationLogged"]
+            },
+            "source": {
+              "$ref": "#/definitions/Actor"
+            },
+            "revision": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "payload": true
+          }
+        },
+        {
+          "type": "object",
+          "required": ["event", "payload", "revision", "source"],
+          "properties": {
+            "event": {
+              "type": "string",
+              "enum": ["preflightChanged"]
+            },
+            "source": {
+              "$ref": "#/definitions/Actor"
+            },
+            "revision": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "payload": true
+          }
+        },
+        {
+          "type": "object",
+          "required": ["event", "payload", "revision", "source"],
+          "properties": {
+            "event": {
+              "type": "string",
+              "enum": ["overlayConnectionChanged"]
+            },
+            "source": {
+              "$ref": "#/definitions/Actor"
+            },
+            "revision": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "payload": true
+          }
+        },
+        {
+          "type": "object",
+          "required": ["event", "payload", "revision", "source"],
+          "properties": {
+            "event": {
+              "type": "string",
+              "enum": ["overlayRendered"]
+            },
+            "source": {
+              "$ref": "#/definitions/Actor"
+            },
+            "revision": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "payload": true
+          }
+        },
+        {
+          "type": "object",
+          "required": ["event", "payload", "revision", "source"],
+          "properties": {
+            "event": {
+              "type": "string",
+              "enum": ["autosaveChanged"]
+            },
+            "source": {
+              "$ref": "#/definitions/Actor"
+            },
+            "revision": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "payload": true
+          }
+        },
+        {
+          "type": "object",
+          "required": ["event", "message", "revision", "source"],
+          "properties": {
+            "event": {
+              "type": "string",
+              "enum": ["runtimeError"]
+            },
+            "source": {
+              "$ref": "#/definitions/Actor"
+            },
+            "revision": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "message": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    "HealthResponse": {
+      "type": "object",
+      "required": ["ok", "service", "version"],
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "service": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      }
+    },
+    "PreflightState": {
+      "type": "object",
+      "required": [
+        "groups",
+        "runSessionId",
+        "runtimeRevision",
+        "showDefinitionId",
+        "totals"
+      ],
+      "properties": {
+        "showDefinitionId": {
+          "type": "string"
+        },
+        "runSessionId": {
+          "type": "string"
+        },
+        "runtimeRevision": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "groups": {
+          "$ref": "#/definitions/PreflightGroups"
+        },
+        "totals": {
+          "$ref": "#/definitions/PreflightTotals"
+        }
+      }
+    },
+    "PreflightGroups": {
+      "type": "object",
+      "required": ["errors", "infos", "warnings"],
+      "properties": {
+        "errors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PreflightDisplayItem"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PreflightDisplayItem"
+          }
+        },
+        "infos": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PreflightDisplayItem"
+          }
+        }
+      }
+    },
+    "PreflightDisplayItem": {
+      "type": "object",
+      "required": [
+        "fixActions",
+        "message",
+        "overridden",
+        "ruleId",
+        "scope",
+        "scopeLabel",
+        "severity",
+        "source",
+        "sourceLabel"
+      ],
+      "properties": {
+        "ruleId": {
+          "type": "string"
+        },
+        "severity": {
+          "$ref": "#/definitions/PreflightSeverity"
+        },
+        "scope": {
+          "$ref": "#/definitions/PreflightScope"
+        },
+        "scopeLabel": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/definitions/Origin"
+        },
+        "sourceLabel": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "fixActions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FixAction"
+          }
+        },
+        "warningKey": {
+          "type": ["string", "null"]
+        },
+        "valueHash": {
+          "type": ["string", "null"]
+        },
+        "overridden": {
+          "type": "boolean"
+        }
+      }
+    },
+    "PreflightTotals": {
+      "type": "object",
+      "required": [
+        "activeWarnings",
+        "errors",
+        "infos",
+        "overriddenWarnings",
+        "warnings"
+      ],
+      "properties": {
+        "errors": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0.0
+        },
+        "warnings": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0.0
+        },
+        "infos": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0.0
+        },
+        "activeWarnings": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0.0
+        },
+        "overriddenWarnings": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0.0
+        }
+      }
+    },
+    "ProjectPersistenceRequest": {
+      "type": "object",
+      "required": ["packageDir"],
+      "properties": {
+        "packageDir": {
+          "type": "string"
+        }
+      }
+    },
+    "ProjectPersistenceResponse": {
+      "type": "object",
+      "required": ["packageDir", "project"],
+      "properties": {
+        "packageDir": {
+          "type": "string"
+        },
+        "project": {
+          "$ref": "#/definitions/ProjectPackage"
+        }
+      }
+    },
+    "ProjectPackage": {
+      "type": "object",
+      "required": [
+        "extensionRegistry",
+        "formatVersion",
+        "metadata",
+        "migrationsApplied",
+        "runSessions",
+        "showDefinitions"
+      ],
+      "properties": {
+        "formatVersion": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        },
+        "migrationsApplied": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "metadata": {
+          "$ref": "#/definitions/ProjectMetadata"
+        },
+        "showDefinitions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ShowDefinition"
+          }
+        },
+        "runSessions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RunSession"
+          }
+        },
+        "extensionRegistry": {
+          "$ref": "#/definitions/ExtensionRegistry"
+        },
+        "settings": {
+          "default": null
+        },
+        "extensions": {
+          "default": {},
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    },
+    "ProjectMetadata": {
+      "type": "object",
+      "required": ["createdAt", "id", "name", "updatedAt"],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "type": "string"
+        }
+      }
+    },
+    "ShowDefinition": {
+      "type": "object",
+      "required": [
+        "assets",
+        "cueSheet",
+        "dataTables",
+        "id",
+        "name",
+        "origin",
+        "outputTargets",
+        "revision",
+        "stage",
+        "templateDefinitions",
+        "templateInstances",
+        "typedEntities"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "name": {
+          "type": "string"
+        },
+        "stage": {
+          "$ref": "#/definitions/Stage"
+        },
+        "outputTargets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/OutputTarget"
+          }
+        },
+        "assets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Asset"
+          }
+        },
+        "templateDefinitions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/TemplateDefinition"
+          }
+        },
+        "templateInstances": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/TemplateInstance"
+          }
+        },
+        "typedEntities": {
+          "$ref": "#/definitions/TypedEntities"
+        },
+        "dataTables": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DataTable"
+          }
+        },
+        "cueSheet": {
+          "$ref": "#/definitions/CueSheet"
+        },
+        "showSettings": {
+          "default": null
+        },
+        "origin": {
+          "$ref": "#/definitions/Origin"
+        },
+        "extensions": {
+          "default": {},
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    },
+    "Asset": {
+      "type": "object",
+      "required": ["id", "kind", "origin", "path"],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/definitions/AssetKind"
+        },
+        "path": {
+          "type": "string"
+        },
+        "origin": {
+          "$ref": "#/definitions/Origin"
+        },
+        "extensions": {
+          "default": {},
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    },
+    "AssetKind": {
+      "type": "string",
+      "enum": ["image", "video", "font"]
+    },
+    "TemplateDefinition": {
+      "type": "object",
+      "required": [
+        "id",
+        "kind",
+        "localSlots",
+        "name",
+        "origin",
+        "variants",
+        "version"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/definitions/TemplateKind"
+        },
+        "version": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        },
+        "localSlots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/LocalSlot"
+          }
+        },
+        "variants": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/TemplateVariant"
+          }
+        },
+        "origin": {
+          "$ref": "#/definitions/Origin"
+        },
+        "extensions": {
+          "default": {},
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    },
+    "LocalSlot": {
+      "type": "object",
+      "required": ["key", "kind", "label", "required"],
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/definitions/SlotKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "maxLength": {
+          "type": ["integer", "null"],
+          "format": "uint",
+          "minimum": 0.0
+        },
+        "fallback": true
+      }
+    },
+    "SlotKind": {
+      "type": "string",
+      "enum": ["text", "assetImage"]
+    },
+    "TemplateVariant": {
+      "type": "object",
+      "required": ["id", "name"],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      }
+    },
+    "TypedEntities": {
+      "type": "object",
+      "properties": {
+        "people": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Person"
+          }
+        },
+        "sessions": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Session"
+          }
+        },
+        "sponsors": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Sponsor"
+          }
+        }
+      }
+    },
+    "DataTable": {
+      "type": "object",
+      "required": ["entityType", "id", "origin", "rows"],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "entityType": {
+          "$ref": "#/definitions/EntityType"
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "origin": {
+          "$ref": "#/definitions/Origin"
+        },
+        "extensions": {
+          "default": {},
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    },
+    "CueSheet": {
+      "type": "object",
+      "required": ["cues"],
+      "properties": {
+        "cues": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Cue"
+          }
+        }
+      }
+    },
+    "ExtensionRegistry": {
+      "type": "object",
+      "properties": {
+        "installedPlugins": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PluginIdentity"
+          }
+        },
+        "knownOrigins": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/KnownOrigin"
+          }
+        }
+      }
+    },
+    "PluginIdentity": {
+      "type": "object",
+      "required": ["pluginId", "pluginVersion"],
+      "properties": {
+        "pluginId": {
+          "type": "string"
+        },
+        "pluginVersion": {
+          "type": "string"
+        },
+        "publisher": {
+          "type": ["string", "null"]
+        }
+      }
+    },
+    "KnownOrigin": {
+      "type": "object",
+      "required": ["origin", "status"],
+      "properties": {
+        "origin": {
+          "$ref": "#/definitions/Origin"
+        },
+        "status": {
+          "$ref": "#/definitions/OriginStatus"
+        }
+      }
+    },
+    "OriginStatus": {
+      "type": "string",
+      "enum": ["available", "missing", "disabled"]
+    },
+    "CueStillPayload": {
+      "type": "object",
+      "required": ["cueId", "dataFingerprint", "frame"],
+      "properties": {
+        "cueId": {
+          "type": "string"
+        },
+        "frame": {
+          "$ref": "#/definitions/Rect"
+        },
+        "dataFingerprint": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}
