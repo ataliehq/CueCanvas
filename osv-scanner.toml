@@ -1,0 +1,5 @@
+# serde_with records chrono in Cargo.lock even when its optional feature
+# is disabled. The audit checks the resolved tree before using this exception.
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+reason = "Unmaintained optional chrono dependency absent from all build targets"

@@ -37,3 +37,5 @@ See [docs/development.md](docs/development.md) for the development workflow and
 [docs/product-contract.md](docs/product-contract.md) for the live-safety
 invariants. Current completion status is tracked in
 [docs/implementation-status.md](docs/implementation-status.md).
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the trunk-based workflow.

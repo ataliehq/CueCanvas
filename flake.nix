@@ -210,10 +210,15 @@
                 ${webInstall}
                 pnpm test:visual "$@"
               '';
-              security-audit = writeApp "cuecanvas-security-audit" securityPackages ''
+              security-audit = writeApp "cuecanvas-security-audit" (securityPackages ++ [ rustToolchain ]) ''
                 gitleaks detect --source . --redact --no-banner
                 cargo audit
-                osv-scanner --lockfile Cargo.lock --lockfile pnpm-lock.yaml
+                tree=$(cargo tree --locked --workspace --all-features --target all --prefix none)
+                if grep -q '^chrono v' <<< "$tree"; then
+                  echo "chrono is now active. Revisit RUSTSEC-2026-0543 in osv-scanner.toml." >&2
+                  exit 1
+                fi
+                osv-scanner --config osv-scanner.toml --lockfile Cargo.lock --lockfile pnpm-lock.yaml
               '';
               test = writeApp "cuecanvas-test" [ rustToolchain pkgs.nodejs_22 pkgs.pnpm ] ''
                 cargo test --workspace

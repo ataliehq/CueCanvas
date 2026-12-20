@@ -16,7 +16,7 @@ resolver = "2"
 [workspace.package]
 edition = "2021"
 license = "MIT"
-repository = "https://github.com/atalie2m/CueCanvas"
+repository = "https://github.com/ataliehq/CueCanvas"
 rust-version = "1.82"
 
 [workspace.dependencies]
