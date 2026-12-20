@@ -49,6 +49,8 @@ Implemented and tested:
   saves remain independent of the recovery candidate.
 - The runtime overlay reconnects after socket closure. Connection events
   track the first client joining and the last client leaving.
+- Run selection and package loading use live overlay connections. Tests
+  cover stale render acknowledgements and preserved Program revisions.
 
 Remaining:
 
