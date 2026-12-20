@@ -98,6 +98,16 @@ The Rust test checks the JSON structure in CI. The editor derives command
 names from the snapshot at compile time. For `entity.upsert`, both the
 editor and runtime exercise [the same fixtures](../fixtures/entity-upsert.json).
 
+## Show edit validation
+
+Stage width and height must be positive, including when creating a show or
+editing an output target. Cue and output target IDs cannot be blank.
+
+Send every current cue ID exactly once in `cue.reorder` with `payload.cueIds`.
+Missing, unknown or repeated IDs return 400. If the stored sheet itself
+contains duplicate IDs, the command returns 409 and preserves all entries.
+Rejected edits do not advance revisions, log operations or change Program.
+
 ## Run selection
 
 Creating a show starts a uniquely identified run in Setup. Send `run.open`

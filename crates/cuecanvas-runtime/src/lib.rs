@@ -2595,6 +2595,102 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn invalid_show_edits_are_atomic_and_silent() {
+        let tokens = RuntimeTokens::for_tests();
+        let state = connected_state_with_tokens(tokens.clone());
+        let app = app(state.clone());
+        commit_demo_program(app.clone(), &tokens).await;
+        let before = state.lock().await.project.clone();
+        let show = &before.show_definitions[0];
+        let mut output = show.output_targets[0].clone();
+        let mut no_id = output.clone();
+        no_id.id.clear();
+        output.stage.height = 0;
+        let mut cue = show.cue_sheet.cues[0].clone();
+        cue.id = " ".into();
+        let mut events = state.lock().await.event_tx.subscribe();
+        let mut ids: Vec<_> = show
+            .cue_sheet
+            .cues
+            .iter()
+            .map(|cue| cue.id.clone())
+            .collect();
+        ids.push(ids[0].clone());
+        for (command, payload) in [
+            (
+                "project.createShow",
+                json!({"name":"Invalid","stage":{"width":0,"height":1080}}),
+            ),
+            (
+                "show.updateStage",
+                json!({"stage":{"width":1920,"height":0}}),
+            ),
+            ("show.updateOutputTarget", json!({"outputTarget":output})),
+            ("show.updateOutputTarget", json!({"outputTarget":no_id})),
+            ("cue.upsert", json!({"cue":cue})),
+            ("cue.reorder", json!({"cueIds":ids})),
+            ("cue.reorder", json!({"cueIds":["missing"]})),
+        ] {
+            let request = json!({"actor":Actor::local_user(),"command":command,
+                "expectedRevision":show.revision,"payload":payload});
+            let response = post_command(app.clone(), &tokens, request).await;
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{command}");
+            assert_eq!(state.lock().await.project, before, "{command}");
+        }
+        assert!(matches!(
+            events.try_recv(),
+            Err(broadcast::error::TryRecvError::Empty)
+        ));
+        ids.pop();
+        ids.reverse();
+        let valid = json!({"actor":Actor::local_user(),"command":"cue.reorder",
+            "expectedRevision":show.revision,"payload":{"cueIds":ids}});
+        assert_eq!(
+            post_command(app, &tokens, valid).await.status(),
+            StatusCode::OK
+        );
+        let guard = state.lock().await;
+        let updated = &guard.project.show_definitions[0];
+        assert_eq!(updated.revision, show.revision + 1);
+        assert_eq!(
+            updated
+                .cue_sheet
+                .cues
+                .iter()
+                .map(|cue| &cue.id)
+                .collect::<Vec<_>>(),
+            ids.iter().collect::<Vec<_>>()
+        );
+        assert_eq!(
+            guard.project.run_sessions[0].program_snapshot,
+            before.run_sessions[0].program_snapshot
+        );
+    }
+
+    #[tokio::test]
+    async fn reorder_preserves_ambiguous_legacy_cues() {
+        let tokens = RuntimeTokens::for_tests();
+        let state = connected_state_with_tokens(tokens.clone());
+        let ids = {
+            let mut guard = state.lock().await;
+            let cues = &mut guard.project.show_definitions[0].cue_sheet.cues;
+            let ids: Vec<_> = cues.iter().map(|cue| cue.id.clone()).collect();
+            cues.push(cues[0].clone());
+            ids
+        };
+        let before = state.lock().await.project.clone();
+        let request =
+            json!({"actor":Actor::local_user(),"command":"cue.reorder","payload":{"cueIds":ids}});
+        assert_eq!(
+            post_command(app(state.clone()), &tokens, request)
+                .await
+                .status(),
+            StatusCode::CONFLICT
+        );
+        assert_eq!(state.lock().await.project, before);
+    }
+
+    #[tokio::test]
     async fn command_route_rejects_stale_revision() {
         let tokens = RuntimeTokens::for_tests();
         let app = app(connected_state_with_tokens(tokens.clone()));
