@@ -52,10 +52,29 @@ pub fn dispatch_command(
     state: &mut RuntimeState,
     envelope: RuntimeCommandEnvelope,
 ) -> Result<CommandOutcome, CommandError> {
-    let cache_key = envelope
-        .idempotency_key
-        .as_ref()
-        .map(|key| format!("{}:{key}", envelope.command));
+    if envelope.actor != Actor::local_user() {
+        return Err(CommandError::new(
+            StatusCode::FORBIDDEN,
+            "Editor commands require the local user",
+        ));
+    }
+    let program_command = matches!(
+        envelope.command.as_str(),
+        "live.take" | "live.clear" | "live.blackout" | "live.restore" | "live.testPattern"
+    );
+    // Program results already live in the run and survive package recovery.
+    // Do not replay a process-wide result from another run.
+    let cache_key = if program_command {
+        if let Some(outcome) = replay_program_command(state, &envelope)? {
+            return Ok(outcome);
+        }
+        None
+    } else {
+        envelope
+            .idempotency_key
+            .as_ref()
+            .map(|key| format!("{}:{key}", envelope.command))
+    };
     if let Some(cache_key) = cache_key.as_ref() {
         if let Some(response) = state.command_results.get(cache_key) {
             return Ok(CommandOutcome {
@@ -531,16 +550,13 @@ pub fn dispatch_command(
                     CommandError::new(StatusCode::CONFLICT, "PreviewSnapshot is stale or missing")
                 })?;
             reject_blocking_preflight(run, &show, &preview)?;
-            let key = envelope
-                .idempotency_key
-                .clone()
-                .unwrap_or_else(|| format!("take-{}", Uuid::new_v4()));
+            let key = program_key(&envelope.idempotency_key)?;
             let program = CueEngine::take_preview(
                 run,
                 &preview,
                 &payload.output_target_id,
                 payload.expected_program_revision,
-                &key,
+                key,
                 actor.clone(),
                 now.clone(),
             )
@@ -555,26 +571,23 @@ pub fn dispatch_command(
         "live.clear" | "live.blackout" | "live.restore" => {
             let payload: EmergencyLivePayload = decode(envelope.payload)?;
             let run = active_run_mut(state, payload.run_session_id.as_deref())?;
-            let key = envelope
-                .idempotency_key
-                .clone()
-                .unwrap_or_else(|| format!("{}-{}", envelope.command, Uuid::new_v4()));
+            let key = program_key(&envelope.idempotency_key)?;
             let program = match envelope.command.as_str() {
                 "live.clear" => CueEngine::clear_program(
                     run,
                     &payload.output_target_id,
-                    &key,
+                    key,
                     actor.clone(),
                     now.clone(),
                 ),
                 "live.blackout" => CueEngine::blackout_program(
                     run,
                     &payload.output_target_id,
-                    &key,
+                    key,
                     actor.clone(),
                     now.clone(),
                 ),
-                _ => CueEngine::restore_program(run, &key, actor.clone(), now.clone())
+                _ => CueEngine::restore_program(run, key, actor.clone(), now.clone())
                     .map_err(|error| CommandError::new(StatusCode::CONFLICT, error.to_string()))?,
             };
             events.push(RuntimeEvent::ProgramChanged {
@@ -631,6 +644,69 @@ pub fn dispatch_command(
     }
 
     Ok(CommandOutcome { response, events })
+}
+
+fn program_key(key: &Option<String>) -> Result<&str, CommandError> {
+    key.as_deref()
+        .filter(|key| !key.trim().is_empty())
+        .ok_or_else(|| {
+            CommandError::new(
+                StatusCode::BAD_REQUEST,
+                "A non-empty idempotencyKey is required",
+            )
+        })
+}
+
+fn replay_program_command(
+    state: &RuntimeState,
+    envelope: &RuntimeCommandEnvelope,
+) -> Result<Option<CommandOutcome>, CommandError> {
+    if envelope.command == "live.testPattern" && envelope.idempotency_key.is_none() {
+        return Ok(None);
+    }
+    let key = program_key(&envelope.idempotency_key)?;
+    let run = match envelope.payload.get("runSessionId").and_then(Value::as_str) {
+        Some(id) => state
+            .project
+            .run_sessions
+            .iter()
+            .find(|run| run.id == id)
+            .ok_or_else(|| CommandError::new(StatusCode::NOT_FOUND, "RunSession not found"))?,
+        None => active_run(state)?,
+    };
+    let Some(program) = run.live_command_results.get(key) else {
+        return Ok(None);
+    };
+    let action = match envelope.command.as_str() {
+        "live.restore" => "live.restoreProgram",
+        action => action,
+    };
+    let matches_operation = run.operation_log.iter().rev().any(|entry| {
+        entry.idempotency_key.as_deref() == Some(key)
+            && entry.actor == envelope.actor
+            && entry.action == action
+            && entry.program_revision == Some(program.program_revision)
+            && (action != "live.take"
+                || entry.preview_revision == envelope.payload["previewRevision"].as_u64())
+    });
+    if !matches_operation
+        || envelope.payload["outputTargetId"] != program.output_target_id
+        || (action == "live.take"
+            && envelope.payload["previewSnapshotId"] != program.source_preview_snapshot_id)
+    {
+        return Err(CommandError::new(
+            StatusCode::CONFLICT,
+            "Idempotency key belongs to another Program operation",
+        ));
+    }
+    Ok(Some(CommandOutcome {
+        response: RuntimeCommandResponse {
+            command: envelope.command.clone(),
+            revision: run.revisions.runtime_revision,
+            result: json!(program),
+        },
+        events: vec![],
+    }))
 }
 
 fn check_expected_revision(
