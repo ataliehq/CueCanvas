@@ -25,3 +25,16 @@ and extension metadata fields, but does not execute third-party plugins.
 9. Preflight errors may block Live Start and Take.
 10. Plugin-created artifacts are represented in data, but plugins cannot write
     Program, OverlayState, or OBS directly.
+
+## Editor command retries
+
+The editor submits the local user actor. Runtime checks the actor before
+looking up a cached response. Opening a project clears the previous project's
+in-memory command responses.
+
+Take, Clear, Blackout and Restore require a non-blank `idempotencyKey`.
+Use a fresh key for each intent and reuse it for network retries. Within a run,
+a retry returns the original Program snapshot without another operation or
+broadcast, including after reopening a saved package. The response revision
+reports the current run revision. Reusing a key for another action, output or
+Take preview returns HTTP 409.

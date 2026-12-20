@@ -495,6 +495,7 @@ async fn open_project(
 
     {
         let mut state = state.lock().await;
+        state.command_results.clear();
         state.project = project.clone();
         state.package_dir = Some(package_dir.clone());
     }
@@ -2302,6 +2303,95 @@ mod tests {
         );
     }
 
+    async fn post_command(app: Router, tokens: &RuntimeTokens, command: Value) -> Response<Body> {
+        app.oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/commands")
+                .header("x-cuecanvas-editor-token", &tokens.editor_token)
+                .header("content-type", "application/json")
+                .body(Body::from(command.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn editor_checks_actor_before_replaying_cached_results() {
+        let tokens = RuntimeTokens::for_tests();
+        let state = connected_state_with_tokens(tokens.clone());
+        let app = app(state.clone());
+        let mut edit = json!({
+            "command":"show.updateStage", "actor": Actor::local_user(),
+            "idempotencyKey":"stage", "payload":{"stage":{"width":1280,"height":720}}
+        });
+        assert_eq!(
+            post_command(app.clone(), &tokens, edit.clone())
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        let before = state.lock().await.project.clone();
+        for actor in [
+            Actor::System,
+            Actor::Recovery,
+            Actor::User {
+                user_id: "other".into(),
+            },
+        ] {
+            edit["actor"] = json!(actor);
+            assert_eq!(
+                post_command(app.clone(), &tokens, edit.clone())
+                    .await
+                    .status(),
+                StatusCode::FORBIDDEN
+            );
+        }
+        assert_eq!(state.lock().await.project, before);
+    }
+
+    #[tokio::test]
+    async fn program_retries_do_not_mutate_or_rebroadcast() {
+        let tokens = RuntimeTokens::for_tests();
+        let state = connected_state_with_tokens(tokens.clone());
+        let app = app(state.clone());
+        let mut command =
+            json!({"actor":Actor::local_user(),"payload":{"outputTargetId":"output-program-obs"}});
+        for action in ["live.take", "live.blackout", "live.restore", "live.clear"] {
+            command["command"] = json!(action);
+            for key in [Value::Null, json!("  ")] {
+                command["idempotencyKey"] = key;
+                assert_eq!(
+                    post_command(app.clone(), &tokens, command.clone())
+                        .await
+                        .status(),
+                    StatusCode::BAD_REQUEST
+                );
+            }
+        }
+        command["idempotencyKey"] = json!("clear-once");
+        let first = post_command(app.clone(), &tokens, command.clone()).await;
+        assert_eq!(first.status(), StatusCode::OK);
+        let before = state.lock().await.project.clone();
+        let mut events = state.lock().await.event_tx.subscribe();
+        let retry = post_command(app.clone(), &tokens, command.clone()).await;
+        assert_eq!(
+            response_json::<Value>(first).await,
+            response_json::<Value>(retry).await
+        );
+        command["command"] = json!("live.blackout");
+        assert_eq!(
+            post_command(app, &tokens, command).await.status(),
+            StatusCode::CONFLICT
+        );
+        assert_eq!(state.lock().await.project, before);
+        assert!(matches!(
+            events.try_recv(),
+            Err(broadcast::error::TryRecvError::Empty)
+        ));
+    }
+
     #[tokio::test]
     async fn command_route_rejects_stale_revision() {
         let tokens = RuntimeTokens::for_tests();
@@ -2714,6 +2804,27 @@ mod tests {
             .unwrap();
         assert_eq!(open_response.status(), StatusCode::OK);
 
+        let retry = post_command(
+            recovery_app.clone(),
+            &tokens,
+            json!({
+                "command": "live.take",
+                "actor": Actor::local_user(),
+                "idempotencyKey": "route-test-take",
+                "payload": {
+                    "outputTargetId": committed.output_target_id,
+                    "previewSnapshotId": committed.source_preview_snapshot_id,
+                    "previewRevision": 1,
+                    "expectedProgramRevision": 0
+                }
+            }),
+        )
+        .await;
+        assert_eq!(retry.status(), StatusCode::OK);
+        assert_eq!(
+            response_json::<RuntimeCommandResponse>(retry).await.result,
+            json!(committed)
+        );
         let project_response = recovery_app
             .oneshot(
                 Request::builder()
