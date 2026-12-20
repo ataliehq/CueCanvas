@@ -1,4 +1,9 @@
-import type { ColumnMapping, DelimitedFormat, EntityType } from "./types";
+import type {
+  ColumnMapping,
+  DelimitedFormat,
+  EntityType,
+  ImportMode,
+} from "./types";
 
 type Preset = {
   required: string;
@@ -41,6 +46,7 @@ export type ImportPreview = {
   headers: string[];
   rows: string[][];
   mappings: ColumnMapping[];
+  populatedSources: Set<string>;
   requiredTarget: string;
   hasRequiredMapping: boolean;
 };
@@ -56,16 +62,47 @@ export function buildImportPreview(
   const headers = rows[0] ?? [];
   const mappings = inferColumnMappings(headers, entityType);
   const requiredTarget = PRESETS[entityType].required;
+  const populatedSources = new Set<string>();
+  rows.forEach((row, index) => {
+    if (index === 0) return;
+    row.forEach((value, column) => {
+      if (value && column < headers.length)
+        populatedSources.add(headers[column]);
+    });
+  });
 
   return {
     headers,
     rows: rows.slice(1, 4),
+    populatedSources,
     mappings,
     requiredTarget,
     hasRequiredMapping: mappings.some(
       (mapping) => mapping.target === requiredTarget,
     ),
   };
+}
+
+export function importProblem(
+  preview: ImportPreview,
+  mappings: ColumnMapping[],
+  mode: ImportMode,
+): string | null {
+  const targets = new Set<string>();
+  for (const { source, target } of mappings) {
+    if (!target) continue;
+    if (preview.headers.indexOf(source) !== preview.headers.lastIndexOf(source))
+      return `Rename duplicate column “${source}” or ignore it.`;
+    if (targets.has(target)) return `Choose only one column for ${target}.`;
+    targets.add(target);
+  }
+  const required = mappings.find(
+    ({ target }) => target === preview.requiredTarget,
+  );
+  if (!required) return `Missing required field: ${preview.requiredTarget}`;
+  if (mode === "replace" && !preview.populatedSources.has(required.source))
+    return `Replace needs at least one row with a value for ${preview.requiredTarget}.`;
+  return null;
 }
 
 export function parseDelimited(
