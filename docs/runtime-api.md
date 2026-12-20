@@ -12,6 +12,7 @@ endpoints for the editor, overlay, and host app.
 - `GET /api/recovery/candidates`
 - `POST /api/project/save`
 - `POST /api/project/open`
+- `POST /api/commands`
 - `POST /api/data/import`
 - `POST /api/live/preview/:cueId`
 - `POST /api/live/take`
@@ -57,6 +58,45 @@ Overlay routes are read-only and must never expose project mutation commands.
 
 Take is blocked when show or preview preflight produces an Error. The current
 slice includes blocking disconnected-output and stale/mismatched-preview checks.
+
+## Editor command contract
+
+Send an envelope to `POST /api/commands` with the editor token. For example,
+to clear the Program output, use a unique key and reuse it only for retries.
+
+```json
+{
+  "actor": { "kind": "user", "user_id": "local-user" },
+  "command": "live.clear",
+  "idempotencyKey": "clear-example-1",
+  "payload": { "outputTargetId": "output-program-obs" }
+}
+```
+
+When editing a show, pass its current revision in `expectedRevision` and its
+ID in `payload.showDefinitionId` where supported. An unknown ID returns 404.
+A stale revision returns 409. Reload the project before retrying that edit.
+
+The [schema snapshot](../apps/editor/src/runtime.schema.json) catalogues the
+command envelope, payloads, response, events, preflight and persistence types.
+Use `definitions.CommandPayloads.properties` to look up a payload by command
+name. The root groups schemas for comparison and is never sent over HTTP.
+Generic JSON fields such as `response.result` remain unconstrained.
+
+When changing the dispatcher, update the command list in
+[the contract test](../crates/cuecanvas-protocol/tests/runtime_contract.rs).
+Regenerate the snapshot from Rust and review the diff.
+
+```sh
+nix develop -c env UPDATE_RUNTIME_SCHEMA=1 cargo test -p cuecanvas-protocol --test runtime_contract
+nix fmt -- apps/editor/src/runtime.schema.json
+nix run .#check
+nix run .#test
+```
+
+The Rust test checks the JSON structure in CI. The editor derives command
+names from the snapshot at compile time. For `entity.upsert`, both the
+editor and runtime exercise [the same fixtures](../fixtures/entity-upsert.json).
 
 ## Data Import Route
 

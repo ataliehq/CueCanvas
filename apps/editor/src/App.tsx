@@ -60,6 +60,9 @@ import type {
   TypedEntity,
 } from "./types";
 
+type CommandName =
+  keyof (typeof import("./runtime.schema.json"))["definitions"]["CommandPayloads"]["properties"];
+
 const runtimeBase = "";
 const runtimeTokens = readRuntimeTokens();
 const editorAuthHeaders: Record<string, string> = runtimeTokens.editorToken
@@ -248,7 +251,7 @@ export function App() {
 
   const sendCommand = useCallback(
     async <T,>(
-      command: string,
+      command: CommandName,
       payload: unknown,
       options: {
         expectedRevision?: number | null;
