@@ -157,8 +157,9 @@ Goal: make `.cuecanvas` project packages robust enough for event use.
   command log JSONL, and recovery info.
 - Add migration framework with format-version checks and unknown extension
   metadata preservation.
-- Add autosave rotation and stale temporary file cleanup. Selection of the
-  latest full recovery snapshot is available.
+- The latest and previous full autosaves rotate on write. The editor offers
+  the previous version if the latest cannot be read. Cleanup skips links
+  and removes runtime temporary files after 24 hours.
 - Add project open/save/save-as UX in the macOS host and editor.
 - Add canonical path validation for package assets, fonts, imports, and saves.
 - Avoid storing OBS passwords or local tokens in project JSON.

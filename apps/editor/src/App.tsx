@@ -101,6 +101,7 @@ type CueDraft = {
 type RecoveryOffer = {
   id: string;
   modifiedMs: number;
+  fallback: boolean;
   showName: string;
   programRevision: number;
   operationCount: number;
@@ -153,6 +154,11 @@ function RecoveryDialog({
         </time>
         .
       </p>
+      {offer.fallback && (
+        <p role="alert">
+          The latest autosave is unavailable. This is the previous autosave.
+        </p>
+      )}
       <p className="recovery-details">
         Program revision {offer.programRevision} · {offer.operationCount} logged
         operations
