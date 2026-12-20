@@ -139,14 +139,17 @@ pub struct DeleteTemplateInstancePayload {
 #[serde(tag = "entityType", rename_all = "camelCase")]
 pub enum TypedEntityPayload {
     People {
+        #[serde(rename = "showDefinitionId", alias = "show_definition_id")]
         show_definition_id: Option<String>,
         entity: Person,
     },
     Sessions {
+        #[serde(rename = "showDefinitionId", alias = "show_definition_id")]
         show_definition_id: Option<String>,
         entity: Session,
     },
     Sponsors {
+        #[serde(rename = "showDefinitionId", alias = "show_definition_id")]
         show_definition_id: Option<String>,
         entity: Sponsor,
     },

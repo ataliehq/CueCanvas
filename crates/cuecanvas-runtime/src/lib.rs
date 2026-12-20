@@ -2393,6 +2393,82 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn editor_entity_payloads_use_the_selected_show_and_its_revision() {
+        let tokens = RuntimeTokens::for_tests();
+        let state = connected_state_with_tokens(tokens.clone());
+        let app = app(state.clone());
+        let program = commit_demo_program(app.clone(), &tokens).await;
+        let active = state.lock().await.project.show_definitions[0].clone();
+        let mut second = active.clone();
+        second.id = "second-show".into();
+        second.revision += 10;
+        let mut revision = second.revision;
+        state.lock().await.project.show_definitions.push(second);
+        let payloads: Vec<Value> =
+            serde_json::from_str(include_str!("../../../fixtures/entity-upsert.json")).unwrap();
+        assert_eq!(payloads.len(), 3);
+        for payload in payloads {
+            let mut command = json!({
+                "actor":Actor::local_user(), "command":"entity.upsert",
+                "payload":payload, "expectedRevision":active.revision
+            });
+            let before = state.lock().await.project.clone();
+            let stale = post_command(app.clone(), &tokens, command.clone()).await;
+            assert_eq!(stale.status(), StatusCode::CONFLICT);
+            assert_eq!(state.lock().await.project, before);
+            command["expectedRevision"] = json!(revision);
+            let saved = post_command(app.clone(), &tokens, command).await;
+            assert_eq!(saved.status(), StatusCode::OK);
+            revision += 1;
+            let guard = state.lock().await;
+            assert_eq!(guard.project.show_definitions[0], active);
+            assert_eq!(guard.project.show_definitions[1].revision, revision);
+            assert_eq!(
+                guard.project.run_sessions[0].program_snapshot.as_ref(),
+                Some(&program)
+            );
+        }
+        let guard = state.lock().await;
+        let entities = &guard.project.show_definitions[1].typed_entities;
+        assert!(
+            entities
+                .people
+                .iter()
+                .any(|p| p.id == "fixture-id" && p.display_name == "Ada")
+        );
+        assert!(
+            entities
+                .sessions
+                .iter()
+                .any(|s| s.id == "fixture-id" && s.speaker_refs == ["p1", "p2"])
+        );
+        assert!(
+            entities
+                .sponsors
+                .iter()
+                .any(|s| s.id == "fixture-id" && s.tier.as_deref() == Some("Gold"))
+        );
+    }
+
+    #[tokio::test]
+    async fn unknown_show_never_falls_back_to_the_active_show() {
+        let tokens = RuntimeTokens::for_tests();
+        let state = connected_state_with_tokens(tokens.clone());
+        let app = app(state.clone());
+        let before = state.lock().await.project.clone();
+        for field in ["showDefinitionId", "show_definition_id"] {
+            let command = json!({
+                "actor":Actor::local_user(), "command":"entity.upsert",
+                "payload":{(field):"missing", "entityType":"people",
+                    "entity":{"id":"p1", "displayName":"Ada", "origin":Origin::local_user()}}
+            });
+            let response = post_command(app.clone(), &tokens, command).await;
+            assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        }
+        assert_eq!(state.lock().await.project, before);
+    }
+
+    #[tokio::test]
     async fn command_route_rejects_stale_revision() {
         let tokens = RuntimeTokens::for_tests();
         let app = app(connected_state_with_tokens(tokens.clone()));

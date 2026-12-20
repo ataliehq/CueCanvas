@@ -1,0 +1,41 @@
+[
+  {
+    "showDefinitionId": "second-show",
+    "entityType": "people",
+    "entity": {
+      "id": "fixture-id",
+      "displayName": "Ada",
+      "role": "Host",
+      "origin": {
+        "kind": "user",
+        "user_id": "local-user"
+      }
+    }
+  },
+  {
+    "showDefinitionId": "second-show",
+    "entityType": "sessions",
+    "entity": {
+      "id": "fixture-id",
+      "title": "Opening",
+      "speakerRefs": ["p1", "p2"],
+      "origin": {
+        "kind": "user",
+        "user_id": "local-user"
+      }
+    }
+  },
+  {
+    "showDefinitionId": "second-show",
+    "entityType": "sponsors",
+    "entity": {
+      "id": "fixture-id",
+      "name": "Example",
+      "tier": "Gold",
+      "origin": {
+        "kind": "user",
+        "user_id": "local-user"
+      }
+    }
+  }
+]
