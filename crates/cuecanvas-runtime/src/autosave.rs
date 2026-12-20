@@ -1,4 +1,8 @@
-use std::{collections::VecDeque, fs, io, path::PathBuf};
+use std::{
+    collections::{BTreeSet, VecDeque},
+    fs, io,
+    path::PathBuf,
+};
 
 use cuecanvas_model::{Actor, ProjectPackage};
 use cuecanvas_protocol::RuntimeEvent;
@@ -12,7 +16,8 @@ pub(super) const SNAPSHOT: &str = "latest.runtime.json";
 #[derive(Debug, Default)]
 pub(super) struct Queue {
     pending: VecDeque<Job>,
-    running: bool,
+    worker: Option<tokio::task::JoinHandle<()>>,
+    failed: BTreeSet<PathBuf>,
     generation: u64,
 }
 
@@ -53,10 +58,21 @@ pub(super) fn schedule(shared: &SharedRuntimeState, state: &mut RuntimeState, re
         revision,
         generation: queue.generation,
     });
-    if !queue.running {
-        queue.running = true;
-        tokio::spawn(drain(shared.clone()));
+    if queue.worker.is_none() {
+        queue.worker = Some(tokio::spawn(drain(shared.clone())));
     }
+}
+
+/// Call after the HTTP server has stopped accepting and processing edits.
+pub async fn finish_autosaves(shared: &SharedRuntimeState) -> io::Result<()> {
+    let worker = shared.lock().await.autosave.worker.take();
+    if let Some(worker) = worker {
+        worker.await.map_err(io::Error::other)?;
+    }
+    if !shared.lock().await.autosave.failed.is_empty() {
+        return Err(io::Error::other("Could not save all recovery snapshots"));
+    }
+    Ok(())
 }
 
 async fn drain(shared: SharedRuntimeState) {
@@ -64,7 +80,7 @@ async fn drain(shared: SharedRuntimeState) {
         let job = {
             let mut state = shared.lock().await;
             let Some(job) = state.autosave.pending.pop_front() else {
-                state.autosave.running = false;
+                state.autosave.worker = None;
                 return;
             };
             job
@@ -80,7 +96,12 @@ async fn drain(shared: SharedRuntimeState) {
             tokio::task::spawn_blocking(move || write_snapshot(path, &project)).await,
             Ok(Ok(()))
         );
-        let state = shared.lock().await;
+        let mut state = shared.lock().await;
+        if saved {
+            state.autosave.failed.remove(&package);
+        } else {
+            state.autosave.failed.insert(package.clone());
+        }
         if generation != state.autosave.generation || !state.autosave.pending.is_empty() {
             continue;
         }
@@ -173,6 +194,7 @@ mod tests {
         assert_eq!(state.autosave.pending.len(), 1);
         let latest = state.project.clone();
         drop(state);
+        finish_autosaves(&shared).await.unwrap();
         assert_eq!(completion(&mut events).await, (10, "saved".into()));
         let bytes = fs::read(path.join("autosave").join(SNAPSHOT)).unwrap();
         assert_eq!(
@@ -194,6 +216,7 @@ mod tests {
         state.package_dir = Some(path.clone());
         schedule(&shared, &mut state, 1);
         drop(state);
+        assert!(finish_autosaves(&shared).await.is_err());
         assert_eq!(completion(&mut events).await, (1, "failed".into()));
         assert!(matches!(
             events.try_recv(),
@@ -205,6 +228,7 @@ mod tests {
         );
         fs::remove_file(path.join("autosave")).unwrap();
         schedule(&shared, &mut *shared.lock().await, 2);
+        finish_autosaves(&shared).await.unwrap();
         assert_eq!(completion(&mut events).await, (2, "saved".into()));
         fs::remove_dir_all(path).unwrap();
     }

@@ -51,6 +51,30 @@ final class RuntimeControllerTests: XCTestCase {
         XCTAssertGreaterThan(launcher.launchedPort ?? 0, 0)
     }
 
+    func testRestartWaitsForExitAndQuitCancelsRestart() async {
+        let launcher = RecordingLauncher()
+        let runtime = RuntimeController(launcher: launcher, keychain: InMemoryKeychainStore())
+        runtime.start()
+        runtime.restart()
+        runtime.restart()
+        XCTAssertEqual(launcher.launches, 1)
+        await withCheckedContinuation { continuation in
+            launcher.onLaunch = { continuation.resume() }
+            launcher.termination?(0)
+        }
+        launcher.onLaunch = nil
+        XCTAssertEqual(launcher.launches, 2)
+        runtime.restart()
+        let result: Bool = await withCheckedContinuation { continuation in
+            let waiting = runtime.stopForQuit { continuation.resume(returning: $0) }
+            XCTAssertTrue(waiting)
+            launcher.termination?(1)
+        }
+        XCTAssertEqual(result, false)
+        XCTAssertEqual(launcher.launches, 2)
+        XCTAssertFalse(runtime.stopForQuit { _ in XCTFail() })
+    }
+
     func testKeychainStoreReadWriteDelete() throws {
         let keychain = InMemoryKeychainStore()
 
@@ -64,12 +88,18 @@ final class RuntimeControllerTests: XCTestCase {
 
 final class RecordingLauncher: RuntimeProcessLaunching {
     var launchedPort: Int?
+    var launches = 0
+    var onLaunch: (() -> Void)?
+    var termination: ((Int32) -> Void)?
 
     func launch(
         port: Int,
         output: @escaping (String) -> Void,
         termination: @escaping (Int32) -> Void
     ) throws -> RuntimeProcessHandle {
+        launches += 1
+        onLaunch?()
+        self.termination = termination
         launchedPort = port
         return RecordingProcessHandle()
     }

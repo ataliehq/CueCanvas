@@ -18,6 +18,8 @@ final class RuntimeController: ObservableObject {
     private let keychain: KeychainStoring
     private let projectClient: RuntimeProjectClienting
     private var process: RuntimeProcessHandle?
+    private var restartPending = false
+    private var quitCompletion: ((Bool) -> Void)?
     private var healthTask: Task<Void, Never>?
 
     init(
@@ -64,7 +66,7 @@ final class RuntimeController: ObservableObject {
             lastMessage = "Automatic runtime launch is disabled."
             return
         }
-        guard process == nil || process?.isRunning == false else { return }
+        guard process == nil else { return }
 
         port = FreePortPicker.pick(preferred: port)
         status = .starting
@@ -121,17 +123,28 @@ final class RuntimeController: ObservableObject {
     }
 
     func restart() {
-        stop()
-        start()
+        guard quitCompletion == nil, !restartPending else { return }
+        guard process != nil else {
+            start()
+            return
+        }
+        restartPending = true
+        requestStop()
     }
 
-    func stop() {
+    func stopForQuit(completion: @escaping (Bool) -> Void) -> Bool {
+        guard process != nil else { return false }
+        quitCompletion = completion
+        if !restartPending { requestStop() }
+        restartPending = false
+        return true
+    }
+
+    private func requestStop() {
         healthTask?.cancel()
         healthTask = nil
-        process?.terminate()
-        process = nil
-        status = .stopped
-        lastMessage = "Runtime stopped."
+        lastMessage = "Finishing pending autosaves."
+        if process?.isRunning == true { process?.terminate() }
     }
 
     @MainActor
@@ -248,10 +261,19 @@ final class RuntimeController: ObservableObject {
         healthTask?.cancel()
         healthTask = nil
         process = nil
+        credentials = RuntimeCredentials()
+        currentPackageURL = nil
         status = terminationStatus == 0 ? .stopped : .degraded
         lastMessage = terminationStatus == 0
             ? "Runtime exited."
-            : "Runtime exited with status \(terminationStatus)."
+            : "Runtime exited with status \(terminationStatus). Check the recovery snapshot."
+        let completion = quitCompletion
+        quitCompletion = nil
+        completion?(terminationStatus == 0)
+        if restartPending {
+            restartPending = false
+            if terminationStatus == 0 { start() }
+        }
     }
 }
 

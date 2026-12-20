@@ -216,6 +216,11 @@ read-only cue stills do not schedule writes.
 
 Editor WebSocket clients receive `autosaveChanged` with `ready` on package
 selection, `scheduled` on mutation and `saved` or `failed` when work finishes.
+On SIGTERM or Ctrl-C the runtime stops accepting requests and waits for
+in-flight edits and queued recovery writes. An unresolved write failure
+causes a non-zero exit. The macOS host waits for exit before restarting
+or quitting. A forced kill cannot guarantee the last edit reached disk.
+
 An unsaved project reports `notConfigured`. A failed write also emits
 `runtimeError`. The editor displays a warning until the next successful
 write or package selection.
