@@ -40,6 +40,7 @@ the project foundation and a verified vertical slice.
   project-local build-and-run script.
 - Shutdown waits for queued autosaves. When opening a package, the editor
   offers a newer full autosave and can restore it to connected outputs.
+  The previous version is available if the latest snapshot is unusable.
 - Authenticated OBS WebSocket setup and Browser Source creation, updates and
   verification. Apply preserves hidden items and rejects unrelated inputs.
   Visibility checks cover direct items in the selected scene. Nested groups,
@@ -50,7 +51,7 @@ the project foundation and a verified vertical slice.
 - Full Template, Data, Cue Sheet, Rehearsal, and Live Mode UI.
 - Rich import review/diff, manual column remapping controls, and append/merge
   conflict handling.
-- Recovery history beyond the latest full runtime snapshot.
+- Browsing and comparing multiple recovery versions.
 - Host header/origin checks and bundled release packaging polish.
 - Declarative plugin pack import and contribution apply/reject flows.
 - Renderer golden screenshots and real OBS verified render tests.

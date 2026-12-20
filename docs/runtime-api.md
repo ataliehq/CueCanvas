@@ -226,6 +226,17 @@ An unsaved project reports `notConfigured`. A failed write also emits
 write or package selection.
 
 `GET /api/recovery/candidates` lists the snapshot as `latest.runtime`.
+The writer keeps one previous compatible snapshot in
+`autosave/previous.runtime.json` with its original modification time.
+If the latest file is missing, unreadable or incompatible, the editor labels
+a usable previous version as a fallback. Only snapshots newer than the manual
+save qualify. An error writing the backup is logged and the latest write
+still proceeds.
+
+On the first queued write after a package selection, the writer removes
+regular files named `runtime-<UUIDv4>.tmp` that are at least 24 hours old in
+the autosave directory. It skips symbolic links and subdirectories.
+
 Opening a package loads the explicit save. The editor also receives an
 optional `offer` from the candidates endpoint when a different, readable
 full snapshot is newer than `project.json` and matches the project ID,

@@ -6,6 +6,7 @@ use super::*;
 pub(super) struct Offer {
     id: String,
     modified_ms: u64,
+    fallback: bool,
     project: ProjectPackage,
 }
 
@@ -17,24 +18,38 @@ impl Offer {
         {
             return None;
         }
-        let path = dir.join(autosave::SNAPSHOT);
-        let info = fs::symlink_metadata(&path).ok()?;
-        let modified = info.modified().ok()?;
-        if !info.is_file()
-            || modified
-                <= fs::metadata(package.join("project.json"))
-                    .ok()?
-                    .modified()
-                    .ok()?
-        {
+        let manual = fs::metadata(package.join("project.json"))
+            .ok()?
+            .modified()
+            .ok()?;
+        let latest = Self::version(&dir.join(autosave::SNAPSHOT), saved);
+        let fallback = latest.is_none();
+        let (project, modified) =
+            latest.or_else(|| Self::version(&dir.join(autosave::PREVIOUS), saved))?;
+        if modified <= manual || project == *saved {
             return None;
         }
-        let project: ProjectPackage = serde_json::from_reader(fs::File::open(path).ok()?).ok()?;
+        Some(Self {
+            id: Uuid::new_v4().to_string(),
+            modified_ms: modified.duration_since(UNIX_EPOCH).ok()?.as_millis() as u64,
+            fallback,
+            project,
+        })
+    }
+
+    pub(super) fn version(
+        path: &Path,
+        saved: &ProjectPackage,
+    ) -> Option<(ProjectPackage, SystemTime)> {
+        let info = fs::symlink_metadata(path).ok()?;
+        if !info.is_file() {
+            return None;
+        }
+        let project: ProjectPackage = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
         let run = project.run_sessions.first()?;
         let show = project.show_definitions.first()?;
         if project.format_version != saved.format_version
             || project.metadata.id != saved.metadata.id
-            || project == *saved
             || run.show_definition_id != show.id
             || run.program_snapshot.as_ref().is_some_and(|program| {
                 program.run_session_id != run.id
@@ -44,11 +59,7 @@ impl Offer {
         {
             return None;
         }
-        Some(Self {
-            id: Uuid::new_v4().to_string(),
-            modified_ms: modified.duration_since(UNIX_EPOCH).ok()?.as_millis() as u64,
-            project,
-        })
+        Some((project, info.modified().ok()?))
     }
 
     pub(super) fn summary(&self) -> Value {
@@ -56,6 +67,7 @@ impl Offer {
         json!({
             "id": self.id,
             "modifiedMs": self.modified_ms,
+            "fallback": self.fallback,
             "showName": self.project.show_definitions[0].name,
             "programRevision": run.revisions.program_revision,
             "operationCount": run.operation_log.len(),
@@ -129,6 +141,7 @@ mod tests {
         Offer {
             id: "pending".into(),
             modified_ms: 1,
+            fallback: false,
             project,
         }
     }

@@ -464,6 +464,7 @@ async fn recovery_candidates(
     let autosave = package_dir.join("autosave");
     let candidates = [
         autosave::SNAPSHOT,
+        autosave::PREVIOUS,
         "latest.project.json",
         "latest.show-definition.json",
         "latest.run-session.json",
