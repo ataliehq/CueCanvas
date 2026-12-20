@@ -113,6 +113,7 @@ export function App() {
   const [preflightState, setPreflightState] = useState<PreflightState | null>(
     null,
   );
+  const [autosaveFailed, setAutosaveFailed] = useState(false);
   const [status, setStatus] = useState("Runtime not checked");
   const [entityType, setEntityType] = useState<EntityType>("people");
   const [entityDraft, setEntityDraft] = useState<EntityDraft>(emptyEntityDraft);
@@ -304,6 +305,11 @@ export function App() {
       );
       socket.onmessage = (event) => {
         const message = JSON.parse(event.data) as RuntimeEvent;
+        if (message.event === "autosaveChanged") {
+          const status = message.payload.status;
+          if (status !== "scheduled") setAutosaveFailed(status === "failed");
+          if (status !== "ready") return;
+        }
         if (message.event === "previewChanged") {
           setPreview(message.payload as PreviewSnapshot);
         } else if (message.event === "programChanged") {
@@ -807,6 +813,13 @@ export function App() {
             <ShieldCheck size={16} />
             Live Mode is running. Setup, data, cue, and template edits require
             confirmation before Runtime accepts them.
+          </div>
+        ) : null}
+
+        {autosaveFailed ? (
+          <div role="alert" className="stale-banner">
+            <AlertTriangle size={16} />
+            Autosave failed. Use Save As to save a copy to a writable location.
           </div>
         ) : null}
 

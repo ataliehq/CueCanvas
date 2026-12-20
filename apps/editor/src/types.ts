@@ -394,7 +394,13 @@ export type RuntimeEvent =
       payload: ProgramSnapshot;
     }
   | {
-      event: "operationLogged" | "autosaveChanged";
+      event: "autosaveChanged";
+      payload: {
+        status: "ready" | "scheduled" | "saved" | "failed" | "notConfigured";
+      };
+    }
+  | {
+      event: "operationLogged";
       payload: unknown;
     }
   | {
@@ -410,7 +416,6 @@ export type RuntimeEvent =
       message: string;
     }
   | {
-      event: string;
+      event: "overlaySnapshot";
       payload?: unknown;
-      message?: string;
     };

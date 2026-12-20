@@ -44,6 +44,9 @@ Implemented and tested:
   project and run switches.
 - Cue reorder requires each existing ID exactly once. Show creation,
   stage changes and output target edits reject zero dimensions.
+- Editor mutations queue a full recovery snapshot once a package is
+  selected. Completion and failure events report the outcome. Explicit
+  saves remain independent of the recovery candidate.
 
 Remaining:
 
@@ -51,7 +54,8 @@ Remaining:
 - Verify that all mutations validate input before updating state, including
   warning overrides, asset references and output target settings.
 - Complete operation logging, derived state rebuilds, preflight updates,
-  autosave scheduling and event delivery across all mutation routes.
+  and event delivery across all mutation routes. Verify autosave during
+  shutdown and recovery selection.
 - Verify persistence and broadcast behaviour for `preflight.changed`,
   `operation.logged`, `overlay.connectionChanged`, `overlay.rendered`,
   `runtime.error` and `autosave.changed`.

@@ -18,6 +18,7 @@ use axum::{
     response::{Html, IntoResponse},
     routing::{get, post},
 };
+mod autosave;
 mod commands;
 
 use cuecanvas_data::{DataImportReport, DataImportRequest};
@@ -53,6 +54,7 @@ pub struct RuntimeState {
     pub tokens: RuntimeTokens,
     pub security: RuntimeSecurityConfig,
     rate_limits: BTreeMap<String, RateLimitBucket>,
+    autosave: autosave::Queue,
     pub obs_last_response: Option<ObsSetupResponse>,
     pub event_tx: broadcast::Sender<RuntimeEvent>,
     pub command_results: BTreeMap<String, RuntimeCommandResponse>,
@@ -67,6 +69,7 @@ impl Default for RuntimeState {
             tokens: RuntimeTokens::generate(),
             security: RuntimeSecurityConfig::default(),
             rate_limits: BTreeMap::new(),
+            autosave: autosave::Queue::default(),
             obs_last_response: None,
             event_tx,
             command_results: BTreeMap::new(),
@@ -83,6 +86,7 @@ impl RuntimeState {
             tokens,
             security: RuntimeSecurityConfig::default(),
             rate_limits: BTreeMap::new(),
+            autosave: autosave::Queue::default(),
             obs_last_response: None,
             event_tx,
             command_results: BTreeMap::new(),
@@ -432,6 +436,7 @@ async fn recovery_candidates(
     };
     let autosave = package_dir.join("autosave");
     let candidates = [
+        autosave::SNAPSHOT,
         "latest.project.json",
         "latest.show-definition.json",
         "latest.run-session.json",
@@ -471,6 +476,7 @@ async fn save_project(
     {
         let mut state = state.lock().await;
         state.package_dir = Some(package_dir.clone());
+        autosave::package_changed(&mut state);
     }
 
     Ok(Json(ProjectPersistenceResponse {
@@ -501,6 +507,7 @@ async fn open_project(
         state.command_results.clear();
         state.project = project.clone();
         state.package_dir = Some(package_dir.clone());
+        autosave::package_changed(&mut state);
     }
 
     Ok(Json(ProjectPersistenceResponse {
@@ -569,15 +576,18 @@ async fn import_data(
 }
 
 async fn dispatch_editor_command(
-    state: SharedRuntimeState,
+    shared: SharedRuntimeState,
     auth: AuthQuery,
     headers: HeaderMap,
     envelope: RuntimeCommandEnvelope,
 ) -> Result<Json<RuntimeCommandResponse>, (StatusCode, Json<Value>)> {
-    let mut state = state.lock().await;
+    let mut state = shared.lock().await;
     require_editor(&headers, &auth, &state.tokens)?;
     let outcome = commands::dispatch_command(&mut state, envelope).map_err(command_error)?;
     for event in outcome.events {
+        if let RuntimeEvent::AutosaveChanged { revision, .. } = &event {
+            autosave::schedule(&shared, &mut state, *revision);
+        }
         let _ = state.event_tx.send(event);
     }
     Ok(Json(outcome.response))
@@ -3051,6 +3061,75 @@ mod tests {
         assert_eq!(font_as_asset_response.status(), StatusCode::NOT_FOUND);
 
         let _ = fs::remove_dir_all(package_dir);
+    }
+
+    #[tokio::test]
+    async fn command_persists_a_recovery_candidate_without_another_save() {
+        let tokens = RuntimeTokens::for_tests();
+        let state = connected_state_with_tokens(tokens.clone());
+        let app = app(state.clone());
+        let package = temp_package_dir("command-autosave");
+        let manual = state.lock().await.project.clone();
+        save_project_package(&package, &manual).unwrap();
+        state.lock().await.package_dir = Some(package.clone());
+        let mut events = state.lock().await.event_tx.subscribe();
+        let clear = json!({"command":"live.clear","actor":Actor::local_user(),
+            "payload":{"outputTargetId":"output-program-obs"},"idempotencyKey":"clear-autosave"});
+        assert_eq!(
+            post_command(app.clone(), &tokens, clear.clone())
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            let mut scheduled = false;
+            loop {
+                if let RuntimeEvent::AutosaveChanged { payload, .. } = events.recv().await.unwrap()
+                {
+                    if payload["status"] == "scheduled" {
+                        scheduled = true;
+                        continue;
+                    }
+                    assert!(scheduled);
+                    assert_eq!(payload["status"], "saved");
+                    break;
+                }
+            }
+        })
+        .await
+        .unwrap();
+        let bytes = fs::read(package.join("autosave").join(autosave::SNAPSHOT)).unwrap();
+        let recovered: ProjectPackage = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(recovered, state.lock().await.project);
+        assert_eq!(load_project_package(&package).unwrap(), manual);
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/recovery/candidates")
+                    .header("x-cuecanvas-editor-token", &tokens.editor_token)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let body = response_json::<Value>(response).await;
+        assert!(
+            body["candidates"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|candidate| candidate["kind"] == "latest.runtime")
+        );
+        assert_eq!(
+            post_command(app, &tokens, clear).await.status(),
+            StatusCode::OK
+        );
+        assert!(matches!(
+            events.try_recv(),
+            Err(broadcast::error::TryRecvError::Empty)
+        ));
+        fs::remove_dir_all(package).unwrap();
     }
 
     #[tokio::test]

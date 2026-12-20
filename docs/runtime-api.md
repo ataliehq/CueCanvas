@@ -196,3 +196,23 @@ clients send:
 ```
 
 Runtime records this as overlay health/ack state.
+
+## Background recovery snapshots
+
+After a package has been saved or opened, successful editor mutations queue
+a full project snapshot at `autosave/latest.runtime.json`. This includes the
+active run, Program, retained Program and the operation log. A single writer
+coalesces pending changes to the same package, flushes a temporary file and
+renames it into place. It runs off the command path. Replayed operations and
+read-only cue stills do not schedule writes.
+
+Editor WebSocket clients receive `autosaveChanged` with `ready` on package
+selection, `scheduled` on mutation and `saved` or `failed` when work finishes.
+An unsaved project reports `notConfigured`. A failed write also emits
+`runtimeError`. The editor displays a warning until the next successful
+write or package selection.
+
+`GET /api/recovery/candidates` lists the snapshot as `latest.runtime`.
+Opening the package still reads the last explicit save. The snapshot is a
+recovery candidate and may predate that save. There is no automatic restore.
+An abrupt shutdown can interrupt a pending write. Use Save before quitting.
