@@ -195,20 +195,21 @@ pub fn dispatch_command(
         "run.create" => {
             let show = active_show(state)?;
             let run = new_run(show);
-            state.project.run_sessions.insert(0, run.clone());
+            let message = format!("Created run session '{}'", run.id);
+            state.project.run_sessions.insert(0, run);
             reset_selection_cache(state);
             state.project.metadata.updated_at = now.clone();
             push_operation(
                 state,
                 &actor,
                 "run.create",
-                format!("Created run session '{}'", run.id),
+                message,
                 None,
                 None,
                 envelope.idempotency_key.clone(),
                 &now,
             );
-            json!(run)
+            json!(active_run(state)?)
         }
         "run.open" => {
             let payload: cuecanvas_protocol::RunSessionPayload = decode(envelope.payload)?;
@@ -1277,6 +1278,7 @@ fn empty_show(name: String, stage: Stage, now: &str) -> ShowDefinition {
 }
 
 fn reset_selection_cache(state: &mut RuntimeState) {
+    state.sync_selected_output();
     // Retrying creation must not insert another show or run after a switch.
     state.command_results.retain(|_, response| {
         matches!(

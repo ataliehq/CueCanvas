@@ -82,7 +82,7 @@ impl Default for RuntimeState {
 impl RuntimeState {
     pub fn new(project: ProjectPackage, tokens: RuntimeTokens) -> Self {
         let (event_tx, _) = broadcast::channel(128);
-        Self {
+        let mut state = Self {
             project,
             package_dir: None,
             tokens,
@@ -93,6 +93,24 @@ impl RuntimeState {
             obs_last_response: None,
             event_tx,
             command_results: BTreeMap::new(),
+        };
+        state.sync_selected_output();
+        state
+    }
+
+    fn sync_selected_output(&mut self) {
+        // A saved connection or render acknowledgement belongs to the old
+        // selection. Only live sockets can establish current output health.
+        self.obs_last_response = None;
+        if self.overlay_clients > 0 {
+            mark_overlay_connected(&mut self.project);
+        } else if self
+            .project
+            .run_sessions
+            .first()
+            .is_some_and(|run| run.output_connection_state != ConnectionState::Disconnected)
+        {
+            mark_overlay_disconnected(&mut self.project);
         }
     }
 }
@@ -501,17 +519,19 @@ async fn open_project(
         commands::check_live_state_policy(&state, "project.open").map_err(command_error)?;
     }
 
-    let project = load_project_package(&package_dir).map_err(project_io_error)?;
+    let loaded = load_project_package(&package_dir).map_err(project_io_error)?;
 
-    {
+    let project = {
         let mut state = state.lock().await;
         // Live may have started while the package was loading.
         commands::check_live_state_policy(&state, "project.open").map_err(command_error)?;
         state.command_results.clear();
-        state.project = project.clone();
+        state.project = loaded;
+        state.sync_selected_output();
         state.package_dir = Some(package_dir.clone());
         autosave::package_changed(&mut state);
-    }
+        state.project.clone()
+    };
 
     Ok(Json(ProjectPersistenceResponse {
         package_dir: package_dir.to_string_lossy().to_string(),
@@ -936,6 +956,7 @@ async fn overlay_program_ws(
                 .and_then(|run| run.program_snapshot.clone());
             (state.event_tx.subscribe(), snapshot)
         };
+        let mut sent_id = snapshot.as_ref().map(|program| program.id.clone());
         if let Ok(text) = serde_json::to_string(&snapshot) {
             let _ = socket.send(Message::Text(text)).await;
         }
@@ -948,6 +969,9 @@ async fn overlay_program_ws(
                             if let Ok(message) = serde_json::from_str::<OverlayClientMessage>(&text) {
                                 if message.event.as_deref() == Some("overlay.rendered") {
                                     let mut state = state.lock().await;
+                                    if !current_render(&state.project, sent_id.as_deref(), message.program_revision) {
+                                        continue;
+                                    }
                                     mark_overlay_rendered(&mut state.project, message.program_revision);
                                     let revision = state
                                         .project
@@ -977,20 +1001,23 @@ async fn overlay_program_ws(
                             if socket.send(Message::Text(text)).await.is_err() {
                                 break;
                             }
+                            sent_id = Some(payload.id.clone());
                         }
                         Ok(_) => {}
                         Err(broadcast::error::RecvError::Lagged(_)) => {
                             let snapshot = {
                                 let state = state.lock().await;
-                                state
-                                    .project
-                                    .run_sessions
-                                    .first()
+                                rx = state.event_tx.subscribe();
+                                state.project.run_sessions.first()
                                     .and_then(|run| run.program_snapshot.clone())
                             };
-                            if let Ok(text) = serde_json::to_string(&snapshot) {
-                                let _ = socket.send(Message::Text(text)).await;
+                            let Ok(text) = serde_json::to_string(&snapshot) else {
+                                break;
+                            };
+                            if socket.send(Message::Text(text)).await.is_err() {
+                                break;
                             }
+                            sent_id = snapshot.map(|program| program.id);
                         }
                         Err(broadcast::error::RecvError::Closed) => break,
                     }
@@ -1050,6 +1077,16 @@ fn mark_overlay_connected(project: &mut ProjectPackage) {
         };
         run.revisions.runtime_revision += 1;
     }
+}
+
+fn current_render(project: &ProjectPackage, sent_id: Option<&str>, revision: Option<u64>) -> bool {
+    project
+        .run_sessions
+        .first()
+        .and_then(|run| run.program_snapshot.as_ref())
+        .is_some_and(|program| {
+            sent_id == Some(program.id.as_str()) && revision == Some(program.program_revision)
+        })
 }
 
 fn mark_overlay_rendered(project: &mut ProjectPackage, program_revision: Option<u64>) {
@@ -2497,6 +2534,24 @@ mod tests {
         let app = app(state.clone());
         let committed = commit_demo_program(app.clone(), &tokens).await;
         let original = state.lock().await.project.run_sessions[0].clone();
+        {
+            let guard = state.lock().await;
+            assert!(current_render(
+                &guard.project,
+                Some(&committed.id),
+                Some(committed.program_revision)
+            ));
+            assert!(!current_render(
+                &guard.project,
+                Some("previous-snapshot"),
+                Some(committed.program_revision)
+            ));
+            assert!(!current_render(
+                &guard.project,
+                Some(&committed.id),
+                Some(0)
+            ));
+        }
         let create = json!({
             "command":"project.createShow", "idempotencyKey":"create-second", "actor":Actor::local_user(),
             "payload":{"name":"Second", "stage":{"width":1280,"height":720}}
@@ -2509,6 +2564,12 @@ mod tests {
         );
         let before = state.lock().await.project.clone();
         assert_ne!(before.run_sessions[0].id, original.id);
+        assert!(overlay_connected(&before));
+        assert!(!current_render(
+            &before,
+            Some(&committed.id),
+            Some(committed.program_revision)
+        ));
         assert_eq!(
             before.run_sessions[0].show_definition_id,
             before.show_definitions[0].id
@@ -2526,6 +2587,7 @@ mod tests {
             StatusCode::CONFLICT
         );
         assert_eq!(state.lock().await.project, before);
+        state.lock().await.overlay_left();
         let open = json!({"command":"run.open","actor":Actor::local_user(),"payload":{"runSessionId":original.id}});
         assert_eq!(
             post_command(app.clone(), &tokens, open).await.status(),
@@ -2540,6 +2602,11 @@ mod tests {
         assert_eq!(guard.project.show_definitions.len(), 2);
         let run = &guard.project.run_sessions[0];
         assert_eq!(run.id, original.id);
+        assert!(!overlay_connected(&guard.project));
+        assert_eq!(
+            run.revisions.program_revision,
+            original.revisions.program_revision
+        );
         assert_eq!(
             guard.project.show_definitions[0].id,
             original.show_definition_id
@@ -3223,6 +3290,7 @@ mod tests {
             .await
             .unwrap();
         let recovered: ProjectPackage = response_json(project_response).await;
+        assert!(!overlay_connected(&recovered));
         let recovered_program = recovered.run_sessions[0]
             .program_snapshot
             .as_ref()
@@ -3380,6 +3448,29 @@ mod tests {
         })
     }
 
+    #[tokio::test]
+    async fn run_creation_reports_the_live_connection_in_its_response() {
+        let tokens = RuntimeTokens::for_tests();
+        let state = connected_state_with_tokens(tokens.clone());
+        let response = post_command(
+            app(state.clone()),
+            &tokens,
+            json!({
+                "command":"run.create", "actor":Actor::local_user(), "payload":{}
+            }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let response = response_json::<RuntimeCommandResponse>(response).await;
+        let guard = state.lock().await;
+        assert_eq!(response.result, json!(guard.project.run_sessions[0]));
+        assert!(overlay_connected(&guard.project));
+        assert_eq!(
+            response.revision,
+            guard.project.run_sessions[0].revisions.runtime_revision
+        );
+    }
+
     #[test]
     fn overlay_reloads_only_broadcast_first_join_and_last_departure() {
         let mut state = RuntimeState::default();
@@ -3437,8 +3528,8 @@ mod tests {
     }
 
     fn connected_state_with_tokens(tokens: RuntimeTokens) -> SharedRuntimeState {
-        let mut project = demo_project();
-        mark_overlay_connected(&mut project);
-        Arc::new(Mutex::new(RuntimeState::new(project, tokens)))
+        let mut state = RuntimeState::new(demo_project(), tokens);
+        state.overlay_joined();
+        Arc::new(Mutex::new(state))
     }
 }

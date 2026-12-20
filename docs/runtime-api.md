@@ -120,6 +120,14 @@ inactive run ID returns 409. Project and run switches are blocked during
 LiveRunning. If a legacy package contains duplicate run IDs, opening an
 ambiguous ID returns 409 without changing the selection.
 
+When creating or selecting a run or opening a package, Runtime derives
+the active output connection from live overlay sockets. A saved connection
+cannot authorise a new Take. Selection preserves Program and its revision.
+The first socket opens the connection and the last socket closes it.
+Runtime accepts a render acknowledgement only when the last snapshot sent
+on that socket matches the active Program ID and the reported revision
+matches its Program revision.
+
 ## Data Import Route
 
 `POST /api/data/import` is an editor-token-only route for People, Sessions, and
