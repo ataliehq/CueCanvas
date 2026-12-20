@@ -224,6 +224,13 @@ pub async fn connect_real(request: &ObsConnectionRequest) -> Result<ObsConnectio
     )
     .await
     .map_err(|error| ObsError::new(format!("OBS WebSocket connect failed: {error}")))?;
+    connection_status(&client, request).await
+}
+
+async fn connection_status(
+    client: &obws::Client,
+    request: &ObsConnectionRequest,
+) -> Result<ObsConnectionStatus, ObsError> {
     let version = client
         .general()
         .version()
@@ -274,20 +281,18 @@ async fn apply_with_client(
 ) -> Result<ObsSetupResponse, ObsError> {
     let desired = &request.desired;
     let mut actions = Vec::new();
-    let _ = client.scenes().create(&desired.scene_name).await.map(|_| {
+    let placement = inspect_source(client, desired).await?;
+    placement.check_update()?;
+    if !placement.scene_exists {
+        client
+            .scenes()
+            .create(&desired.scene_name)
+            .await
+            .map_err(|e| ObsError::new(format!("OBS scene creation failed: {e}")))?;
         actions.push(format!("Created scene '{}'", desired.scene_name));
-    });
-
+    }
     let settings = browser_source_settings(desired);
-    let source_exists = client
-        .inputs()
-        .settings::<BrowserSourceSettings>(obws::requests::inputs::InputId::Name(
-            &desired.source_name,
-        ))
-        .await
-        .is_ok();
-
-    if source_exists {
+    if placement.source_exists {
         client
             .inputs()
             .set_settings(obws::requests::inputs::SetSettings {
@@ -318,23 +323,110 @@ async fn apply_with_client(
     Ok(response)
 }
 
+#[derive(Default)]
+struct SourcePlacement {
+    scene_exists: bool,
+    source_exists: bool,
+    enabled: Option<bool>,
+}
+
+impl SourcePlacement {
+    fn check_update(&self) -> Result<(), ObsError> {
+        if self.source_exists && self.enabled.is_none() {
+            return Err(ObsError::new(
+                "Existing Browser Source is outside the selected scene. Add it to the scene or choose a different source name.",
+            ));
+        }
+        Ok(())
+    }
+}
+
+fn browser_input_exists(kind: Option<&str>) -> Result<bool, ObsError> {
+    match kind {
+        None => Ok(false),
+        Some(BROWSER_SOURCE_KIND) => Ok(true),
+        Some(_) => Err(ObsError::new(
+            "An input with the selected name is not a Browser Source",
+        )),
+    }
+}
+
+async fn inspect_source(
+    client: &obws::Client,
+    desired: &BrowserSourceDesiredState,
+) -> Result<SourcePlacement, ObsError> {
+    let inputs = client
+        .inputs()
+        .list(None)
+        .await
+        .map_err(|e| ObsError::new(format!("OBS input list failed: {e}")))?;
+    let source_exists = browser_input_exists(
+        inputs
+            .iter()
+            .find(|input| input.id.name == desired.source_name)
+            .map(|input| input.unversioned_kind.as_str()),
+    )?;
+    let scenes = client
+        .scenes()
+        .list()
+        .await
+        .map_err(|e| ObsError::new(format!("OBS scene list failed: {e}")))?;
+    let scene_exists = scenes
+        .scenes
+        .iter()
+        .any(|scene| scene.id.name == desired.scene_name);
+    let mut placement = SourcePlacement {
+        scene_exists,
+        source_exists,
+        enabled: None,
+    };
+    if scene_exists && source_exists {
+        let scene = obws::requests::scenes::SceneId::Name(&desired.scene_name);
+        let items = client
+            .scene_items()
+            .list(scene)
+            .await
+            .map_err(|e| ObsError::new(format!("OBS scene item list failed: {e}")))?;
+        for item in items
+            .iter()
+            .filter(|item| item.source_name == desired.source_name)
+        {
+            let enabled = client
+                .scene_items()
+                .enabled(scene, item.id)
+                .await
+                .map_err(|e| ObsError::new(format!("OBS visibility check failed: {e}")))?;
+            placement.enabled = Some(enabled);
+            if enabled {
+                break;
+            }
+        }
+    }
+    Ok(placement)
+}
+
 async fn verify_with_client(
     client: &obws::Client,
     request: &ObsSetupRequest,
     overlay_connected: bool,
 ) -> Result<ObsSetupResponse, ObsError> {
     let desired = &request.desired;
-    let settings = client
-        .inputs()
-        .settings::<BrowserSourceSettings>(obws::requests::inputs::InputId::Name(
-            &desired.source_name,
-        ))
-        .await
-        .map(|settings| settings.settings)
-        .ok();
-    let observed = settings
-        .map(|settings| BrowserSourceObservedState {
-            scene_exists: true,
+    let placement = inspect_source(client, desired).await?;
+    let mut observed = BrowserSourceObservedState {
+        scene_exists: placement.scene_exists,
+        overlay_connected,
+        ..BrowserSourceObservedState::missing()
+    };
+    if placement.source_exists {
+        let settings = client
+            .inputs()
+            .settings::<BrowserSourceSettings>(obws::requests::inputs::InputId::Name(
+                &desired.source_name,
+            ))
+            .await
+            .map_err(|e| ObsError::new(format!("OBS settings check failed: {e}")))?
+            .settings;
+        observed = BrowserSourceObservedState {
             source_exists: true,
             url: settings.url.unwrap_or_default(),
             width: settings.width.unwrap_or_default(),
@@ -342,11 +434,11 @@ async fn verify_with_client(
             shutdown_when_not_visible: settings.shutdown.unwrap_or_default(),
             refresh_when_active: settings.restart_when_active.unwrap_or_default(),
             custom_css: settings.css.unwrap_or_default(),
-            visible_in_scene_path: true,
-            overlay_connected,
-        })
-        .unwrap_or_else(BrowserSourceObservedState::missing);
-    let connection = connect_real(&request.connection).await?;
+            visible_in_scene_path: placement.enabled.unwrap_or(false),
+            ..observed
+        };
+    }
+    let connection = connection_status(client, &request.connection).await?;
     Ok(setup_response(
         connection,
         desired.clone(),
@@ -491,22 +583,29 @@ pub fn verify_browser_source(
     if !observed.scene_exists {
         issues.push(error(
             "obs.sceneMissing",
-            "CueCanvas Graphics scene is missing",
+            format!("Scene '{}' is missing", desired.scene_name),
         ));
     }
     if !observed.source_exists {
         issues.push(error(
             "obs.browserSourceMissing",
-            "CueCanvas Program Browser Source is missing",
+            format!("Browser Source '{}' is missing", desired.source_name),
         ));
+    }
+    if !observed.overlay_connected {
+        issues.push(error(
+            "overlay.disconnected",
+            "Program Overlay WebSocket is not connected",
+        ));
+    }
+
+    if !observed.source_exists {
+        return issues;
     }
     if observed.url != desired.url {
         issues.push(error(
             "obs.browserSourceUrlMismatch",
-            format!(
-                "Browser Source URL differs from Runtime URL: expected {}",
-                desired.url
-            ),
+            "Browser Source URL differs from the runtime URL",
         ));
     }
     if observed.width != desired.stage.width || observed.height != desired.stage.height {
@@ -536,16 +635,10 @@ pub fn verify_browser_source(
             "Refresh browser source when scene becomes active may reload Program",
         ));
     }
-    if !observed.visible_in_scene_path {
+    if observed.scene_exists && !observed.visible_in_scene_path {
         issues.push(warning(
             "obs.notVisibleInScenePath",
-            "CueCanvas source is not visible in the intended scene path",
-        ));
-    }
-    if !observed.overlay_connected {
-        issues.push(error(
-            "overlay.disconnected",
-            "Program Overlay WebSocket is not connected",
+            "Browser Source is hidden or missing as a direct item in the selected scene",
         ));
     }
 
@@ -645,6 +738,57 @@ mod tests {
             issues
                 .iter()
                 .any(|issue| issue.rule_id == "overlay.disconnected")
+        );
+    }
+
+    #[test]
+    fn updates_preserve_hidden_items_and_reject_unrelated_inputs() {
+        assert!(browser_input_exists(Some("image_source")).is_err());
+        assert!(browser_input_exists(Some(BROWSER_SOURCE_KIND)).unwrap());
+        assert!(!browser_input_exists(None).unwrap());
+        let mut placement = SourcePlacement {
+            scene_exists: true,
+            source_exists: true,
+            enabled: None,
+        };
+        assert!(placement.check_update().is_err());
+        placement.enabled = Some(false);
+        assert!(placement.check_update().is_ok());
+    }
+
+    #[test]
+    fn missing_source_does_not_invent_settings_mismatches() {
+        let desired = BrowserSourceDesiredState::new(
+            "private-url".into(),
+            Stage {
+                width: 1920,
+                height: 1080,
+            },
+        );
+        let mut observed = BrowserSourceObservedState::missing();
+        observed.overlay_connected = true;
+        let issues = verify_browser_source(&desired, &observed);
+        assert_eq!(issues.len(), 2);
+        assert_eq!(issues[0].rule_id, "obs.sceneMissing");
+        assert_eq!(issues[1].rule_id, "obs.browserSourceMissing");
+        observed = BrowserSourceObservedState::from_desired(&desired, true);
+        observed.visible_in_scene_path = false;
+        assert_eq!(
+            verify_browser_source(&desired, &observed)[0].rule_id,
+            "obs.notVisibleInScenePath"
+        );
+        observed.width = 800;
+        observed.url.clear();
+        let issues = verify_browser_source(&desired, &observed);
+        assert!(
+            issues
+                .iter()
+                .any(|issue| issue.rule_id == "obs.browserSourceSizeMismatch")
+        );
+        assert!(
+            issues
+                .iter()
+                .all(|issue| !issue.message.contains("private-url"))
         );
     }
 
