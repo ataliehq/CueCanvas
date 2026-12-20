@@ -87,6 +87,12 @@ pub enum DataImportError {
     Parse(String),
     #[error("mapping references missing source column: {0}")]
     MissingSourceColumn(String),
+    #[error("multiple columns named {0} are mapped; rename the duplicate headers")]
+    AmbiguousSource(String),
+    #[error("multiple columns map to {0}; choose one source")]
+    DuplicateTarget(String),
+    #[error("cannot replace existing data without a valid row")]
+    EmptyReplacement,
     #[error("unsupported target field for {entity_type:?}: {field}")]
     UnsupportedTargetField {
         entity_type: EntityType,
@@ -105,6 +111,9 @@ pub fn apply_import(
 ) -> Result<DataImportReport, DataImportError> {
     let parsed = build_import(&request)?;
     let mode = apply_mode(&request);
+    if matches!(mode, ImportMode::Replace) && parsed.rows.is_empty() {
+        return Err(DataImportError::EmptyReplacement);
+    }
     let origin = Origin::Import {
         source: request.source_name.clone(),
     };
@@ -167,7 +176,7 @@ fn build_import(request: &DataImportRequest) -> Result<ParsedImport, DataImportE
         return Err(DataImportError::MissingHeader);
     }
 
-    validate_mappings(request, header)?;
+    let indices = validate_mappings(request, header)?;
 
     let mut warnings = Vec::new();
     let mut issues = Vec::new();
@@ -181,11 +190,7 @@ fn build_import(request: &DataImportRequest) -> Result<ParsedImport, DataImportE
         }
 
         let mut mapped = BTreeMap::new();
-        for mapping in &request.mappings {
-            let source_index = header
-                .iter()
-                .position(|column| column == &mapping.source)
-                .expect("mappings are validated before row conversion");
+        for (mapping, &source_index) in request.mappings.iter().zip(&indices) {
             let value = raw_row
                 .get(source_index)
                 .map(|value| value.trim().to_string())
@@ -304,21 +309,32 @@ fn parse_delimited(content: &str, separator: char) -> Result<Vec<Vec<String>>, D
 fn validate_mappings(
     request: &DataImportRequest,
     header: &[String],
-) -> Result<(), DataImportError> {
-    let header_set = header.iter().collect::<BTreeSet<_>>();
+) -> Result<Vec<usize>, DataImportError> {
+    let mut indices = Vec::new();
+
     let mut targets = BTreeSet::new();
 
     for mapping in &request.mappings {
-        if !header_set.contains(&mapping.source) {
+        let mut matches = header
+            .iter()
+            .enumerate()
+            .filter(|(_, name)| name.trim() == mapping.source.trim());
+        let Some((index, _)) = matches.next() else {
             return Err(DataImportError::MissingSourceColumn(mapping.source.clone()));
+        };
+        if matches.next().is_some() {
+            return Err(DataImportError::AmbiguousSource(mapping.source.clone()));
         }
+        indices.push(index);
         if !allowed_fields(&request.entity_type).contains(&mapping.target.as_str()) {
             return Err(DataImportError::UnsupportedTargetField {
                 entity_type: request.entity_type.clone(),
                 field: mapping.target.clone(),
             });
         }
-        targets.insert(mapping.target.as_str());
+        if !targets.insert(mapping.target.as_str()) {
+            return Err(DataImportError::DuplicateTarget(mapping.target.clone()));
+        }
     }
 
     let required = required_field(&request.entity_type);
@@ -329,7 +345,7 @@ fn validate_mappings(
         });
     }
 
-    Ok(())
+    Ok(indices)
 }
 
 fn allowed_fields(entity_type: &EntityType) -> &'static [&'static str] {
@@ -811,6 +827,47 @@ mod tests {
             error,
             DataImportError::UnsupportedTargetField { field, .. } if field == "favoriteColor"
         ));
+    }
+
+    #[test]
+    fn invalid_replacements_leave_the_entire_show_unchanged() {
+        let mut project = demo_project();
+        let show = project.show_definitions.first_mut().unwrap();
+        let before = json!(show);
+        let mut request = DataImportRequest {
+            entity_type: EntityType::People,
+            source_name: "people.csv".into(),
+            format: DelimitedFormat::Csv,
+            content: "name, name \nAda,Grace".into(),
+            mappings: vec![mapping("name", "displayName")],
+            replace_existing: true,
+            mode: None,
+        };
+        assert!(matches!(
+            apply_import(show, request.clone()),
+            Err(DataImportError::AmbiguousSource(_))
+        ));
+        request.content = "name,alias\nAda,Grace".into();
+        request.mappings.push(mapping("alias", "displayName"));
+        assert!(matches!(
+            apply_import(show, request.clone()),
+            Err(DataImportError::DuplicateTarget(_))
+        ));
+        request.mappings.pop();
+        request.content = "name,role\n".into();
+        assert!(matches!(
+            apply_import(show, request.clone()),
+            Err(DataImportError::EmptyReplacement)
+        ));
+        request.mode = Some(ImportMode::Replace);
+        request.replace_existing = false;
+        request.content = "name,role\n,Host".into();
+        assert_eq!(parse_import(&request).unwrap().rejected_rows, 1);
+        assert!(matches!(
+            apply_import(show, request),
+            Err(DataImportError::EmptyReplacement)
+        ));
+        assert_eq!(json!(show), before);
     }
 
     fn mapping(source: &str, target: &str) -> ColumnMapping {

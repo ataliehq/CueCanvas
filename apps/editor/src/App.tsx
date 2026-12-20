@@ -25,6 +25,7 @@ import { snapshotDiff } from "./diff";
 import {
   buildImportPreview,
   inferColumnMappings,
+  importProblem,
   sampleContent,
 } from "./importMapping";
 import type {
@@ -165,11 +166,15 @@ export function App() {
     () => buildImportPreview(importContent, importFormat, importEntityType),
     [importContent, importEntityType, importFormat],
   );
-  const importRequiredTarget = importPreview.requiredTarget;
+  const mappingProblem = importProblem(
+    importPreview,
+    importMappings,
+    importMode,
+  );
   const canImport =
     importContent.trim().length > 0 &&
     importSourceName.trim().length > 0 &&
-    importMappings.some((mapping) => mapping.target === importRequiredTarget) &&
+    !mappingProblem &&
     !isImporting;
   const stalePreview = Boolean(
     preview &&
@@ -946,6 +951,7 @@ export function App() {
               content={importContent}
               preview={importPreview}
               mappings={importMappings}
+              mappingProblem={mappingProblem}
               report={importReport}
               canImport={canImport && !isLiveRunning}
               isImporting={isImporting}
@@ -1929,6 +1935,7 @@ function DataImportPanel({
   content,
   preview,
   mappings,
+  mappingProblem,
   report,
   canImport,
   isImporting,
@@ -1947,6 +1954,7 @@ function DataImportPanel({
   content: string;
   preview: ReturnType<typeof buildImportPreview>;
   mappings: ColumnMapping[];
+  mappingProblem: string | null;
   report: DataImportReport | null;
   canImport: boolean;
   isImporting: boolean;
@@ -2027,8 +2035,8 @@ function DataImportPanel({
           <p className="muted">No header row.</p>
         ) : (
           <div className="mapping-grid">
-            {preview.headers.map((header) => (
-              <label key={header}>
+            {preview.headers.map((header, index) => (
+              <label key={index}>
                 {header}
                 <select
                   value={
@@ -2050,11 +2058,9 @@ function DataImportPanel({
             ))}
           </div>
         )}
-        {!mappings.some(
-          (mapping) => mapping.target === preview.requiredTarget,
-        ) ? (
-          <p className="warning">
-            Missing required field: {preview.requiredTarget}
+        {mappingProblem ? (
+          <p className="warning" role="alert">
+            {mappingProblem}
           </p>
         ) : null}
       </div>
@@ -2063,8 +2069,8 @@ function DataImportPanel({
         <table className="sample-table">
           <thead>
             <tr>
-              {preview.headers.map((header) => (
-                <th key={header}>{header}</th>
+              {preview.headers.map((header, index) => (
+                <th key={index}>{header}</th>
               ))}
             </tr>
           </thead>
