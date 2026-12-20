@@ -58,6 +58,17 @@ pub fn dispatch_command(
             "Editor commands require the local user",
         ));
     }
+    // Live commands use the active show for preflight, logging and output.
+    if envelope.command.starts_with("live.") || envelope.command.starts_with("warningOverride.") {
+        if let Some(id) = envelope.payload.get("runSessionId").and_then(Value::as_str) {
+            if id != active_run(state)?.id {
+                return Err(CommandError::new(
+                    StatusCode::CONFLICT,
+                    "Open the selected run before controlling its output",
+                ));
+            }
+        }
+    }
     let program_command = matches!(
         envelope.command.as_str(),
         "live.take" | "live.clear" | "live.blackout" | "live.restore" | "live.testPattern"
@@ -96,9 +107,10 @@ pub fn dispatch_command(
             let payload: CreateShowPayload = decode(envelope.payload)?;
             let mut show = empty_show(payload.name, payload.stage, &now);
             ensure_builtin_templates(&mut show);
-            let run = demo_run(&show);
+            let run = new_run(&show);
             state.project.show_definitions.insert(0, show.clone());
             state.project.run_sessions.insert(0, run);
+            reset_selection_cache(state);
             state.project.metadata.updated_at = now.clone();
             push_operation(
                 state,
@@ -173,10 +185,9 @@ pub fn dispatch_command(
         }
         "run.create" => {
             let show = active_show(state)?;
-            let mut run = demo_run(show);
-            run.id = format!("run-{}", Uuid::new_v4());
-            run.live_state = LiveState::Setup;
+            let run = new_run(show);
             state.project.run_sessions.insert(0, run.clone());
+            reset_selection_cache(state);
             state.project.metadata.updated_at = now.clone();
             push_operation(
                 state,
@@ -198,28 +209,66 @@ pub fn dispatch_command(
                 .ok_or_else(|| {
                     CommandError::new(StatusCode::BAD_REQUEST, "runSessionId is required")
                 })?;
-            if let Some(run) = payload.run_session {
-                upsert_run_session(state, run);
+            // Resolve both sides before changing either active selection.
+            let runs = &mut state.project.run_sessions;
+            let mut matches = runs.iter().enumerate().filter(|(_, run)| run.id == run_id);
+            let existing = matches.next().map(|(index, _)| index);
+            if matches.next().is_some() {
+                return Err(CommandError::new(
+                    StatusCode::CONFLICT,
+                    "RunSession ID is ambiguous",
+                ));
             }
-            let position = state
-                .project
-                .run_sessions
-                .iter()
-                .position(|run| run.id == run_id)
+            let selected = payload
+                .run_session
+                .as_ref()
+                .or_else(|| existing.map(|i| &runs[i]))
                 .ok_or_else(|| CommandError::new(StatusCode::NOT_FOUND, "RunSession not found"))?;
-            let run = state.project.run_sessions.remove(position);
-            state.project.run_sessions.insert(0, run.clone());
+            if selected.id != run_id {
+                return Err(CommandError::new(
+                    StatusCode::BAD_REQUEST,
+                    "runSessionId does not match runSession.id",
+                ));
+            }
+            if let Some(index) = existing {
+                if runs[index].show_definition_id != selected.show_definition_id {
+                    return Err(CommandError::new(
+                        StatusCode::CONFLICT,
+                        "Cannot move a run to another show",
+                    ));
+                }
+            }
+            let show_index = state
+                .project
+                .show_definitions
+                .iter()
+                .position(|show| show.id == selected.show_definition_id)
+                .ok_or_else(|| {
+                    CommandError::new(StatusCode::NOT_FOUND, "ShowDefinition not found")
+                })?;
+            if let Some(index) = existing {
+                runs[..=index].rotate_right(1);
+            }
+            if let Some(run) = payload.run_session {
+                if existing.is_some() {
+                    runs[0] = run;
+                } else {
+                    runs.insert(0, run);
+                }
+            }
+            state.project.show_definitions[..=show_index].rotate_right(1);
+            reset_selection_cache(state);
             push_operation(
                 state,
                 &actor,
                 "run.open",
-                format!("Opened run session '{}'", run.id),
+                format!("Opened run session '{run_id}'"),
                 None,
                 None,
                 envelope.idempotency_key.clone(),
                 &now,
             );
-            json!(run)
+            json!(active_run(state)?)
         }
         "cue.upsert" => {
             let payload: cuecanvas_protocol::CuePayload = decode(envelope.payload)?;
@@ -705,15 +754,7 @@ fn replay_program_command(
         return Ok(None);
     }
     let key = program_key(&envelope.idempotency_key)?;
-    let run = match envelope.payload.get("runSessionId").and_then(Value::as_str) {
-        Some(id) => state
-            .project
-            .run_sessions
-            .iter()
-            .find(|run| run.id == id)
-            .ok_or_else(|| CommandError::new(StatusCode::NOT_FOUND, "RunSession not found"))?,
-        None => active_run(state)?,
-    };
+    let run = active_run(state)?;
     let Some(program) = run.live_command_results.get(key) else {
         return Ok(None);
     };
@@ -782,7 +823,10 @@ fn require_revision(actual: u64, expected: u64) -> Result<(), CommandError> {
     }
 }
 
-fn check_live_state_policy(state: &RuntimeState, command: &str) -> Result<(), CommandError> {
+pub(super) fn check_live_state_policy(
+    state: &RuntimeState,
+    command: &str,
+) -> Result<(), CommandError> {
     let Ok(run) = active_run(state) else {
         return Ok(());
     };
@@ -1207,17 +1251,21 @@ fn empty_show(name: String, stage: Stage, now: &str) -> ShowDefinition {
     }
 }
 
-fn upsert_run_session(state: &mut RuntimeState, run: RunSession) {
-    if let Some(existing) = state
-        .project
-        .run_sessions
-        .iter_mut()
-        .find(|existing| existing.id == run.id)
-    {
-        *existing = run;
-    } else {
-        state.project.run_sessions.push(run);
-    }
+fn reset_selection_cache(state: &mut RuntimeState) {
+    // Retrying creation must not insert another show or run after a switch.
+    state.command_results.retain(|_, response| {
+        matches!(
+            response.command.as_str(),
+            "project.createShow" | "run.create"
+        )
+    });
+}
+
+fn new_run(show: &ShowDefinition) -> RunSession {
+    let mut run = demo_run(show);
+    run.id = format!("run-{}", Uuid::new_v4());
+    run.live_state = LiveState::Setup;
+    run
 }
 
 fn upsert_cue(show: &mut ShowDefinition, cue: Cue) {

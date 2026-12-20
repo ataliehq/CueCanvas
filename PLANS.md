@@ -39,11 +39,13 @@ Implemented and tested:
   runtime share entity fixtures for People, Sessions and Sponsors.
 - A [schema snapshot](docs/runtime-api.md#editor-command-contract) checks
   changes to Rust protocol types. TypeScript checks editor command names.
+- New shows and runs use distinct session IDs. Opening a run selects its
+  show. Live controls reject inactive targets, and LiveRunning blocks
+  project and run switches.
 
 Remaining:
 
-- Check run-specific revisions and Live Mode restrictions for explicit
-  session targets. Cover switching shows and opening packages while live.
+- Verify run revision handling across session switches and reconnects.
 - Verify that all mutations validate input before updating state, including
   cue reorder, run creation and opening, warning overrides and output edits.
 - Complete operation logging, derived state rebuilds, preflight updates,
