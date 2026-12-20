@@ -553,11 +553,11 @@ export function App() {
   async function saveEntity() {
     if (!show) return;
     if (!allowEditInCurrentLiveState()) return;
-    const entity = buildEntity(entityType, entityDraft);
+
     try {
       await sendCommand(
         "entity.upsert",
-        { entityType, showDefinitionId: show.id, entity },
+        entityPayload(show.id, entityType, entityDraft),
         { expectedRevision: show.revision },
       );
     } catch (error) {
@@ -2344,6 +2344,18 @@ function draftFromEntity(
     draft.tier = sponsor.tier ?? "";
   }
   return draft;
+}
+
+export function entityPayload(
+  showDefinitionId: string,
+  entityType: EntityType,
+  draft: Partial<EntityDraft>,
+) {
+  return {
+    showDefinitionId,
+    entityType,
+    entity: buildEntity(entityType, { ...emptyEntityDraft(), ...draft }),
+  };
 }
 
 function buildEntity(entityType: EntityType, draft: EntityDraft): TypedEntity {

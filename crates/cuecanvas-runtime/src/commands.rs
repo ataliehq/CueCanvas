@@ -114,7 +114,11 @@ pub fn dispatch_command(
         }
         "show.updateStage" => {
             let payload: UpdateStagePayload = decode(envelope.payload)?;
-            let show = active_show_mut(state, payload.show_definition_id.as_deref())?;
+            let show = active_show_mut(
+                state,
+                payload.show_definition_id.as_deref(),
+                envelope.expected_revision,
+            )?;
             show.stage = payload.stage.clone();
             for target in &mut show.output_targets {
                 target.stage = payload.stage.clone();
@@ -139,7 +143,11 @@ pub fn dispatch_command(
         }
         "show.updateOutputTarget" => {
             let payload: UpdateOutputTargetPayload = decode(envelope.payload)?;
-            let show = active_show_mut(state, payload.show_definition_id.as_deref())?;
+            let show = active_show_mut(
+                state,
+                payload.show_definition_id.as_deref(),
+                envelope.expected_revision,
+            )?;
             if let Some(existing) = show
                 .output_targets
                 .iter_mut()
@@ -215,7 +223,11 @@ pub fn dispatch_command(
         }
         "cue.upsert" => {
             let payload: cuecanvas_protocol::CuePayload = decode(envelope.payload)?;
-            let show = active_show_mut(state, payload.show_definition_id.as_deref())?;
+            let show = active_show_mut(
+                state,
+                payload.show_definition_id.as_deref(),
+                envelope.expected_revision,
+            )?;
             upsert_cue(show, payload.cue.clone());
             let show_id = show.id.clone();
             touch_show(state, &show_id, &now, false);
@@ -233,7 +245,11 @@ pub fn dispatch_command(
         }
         "cue.delete" => {
             let payload: DeleteCuePayload = decode(envelope.payload)?;
-            let show = active_show_mut(state, payload.show_definition_id.as_deref())?;
+            let show = active_show_mut(
+                state,
+                payload.show_definition_id.as_deref(),
+                envelope.expected_revision,
+            )?;
             let before = show.cue_sheet.cues.len();
             show.cue_sheet.cues.retain(|cue| cue.id != payload.cue_id);
             if show.cue_sheet.cues.len() == before {
@@ -255,7 +271,11 @@ pub fn dispatch_command(
         }
         "cue.reorder" => {
             let payload: ReorderCuesPayload = decode(envelope.payload)?;
-            let show = active_show_mut(state, payload.show_definition_id.as_deref())?;
+            let show = active_show_mut(
+                state,
+                payload.show_definition_id.as_deref(),
+                envelope.expected_revision,
+            )?;
             reorder_cues(&mut show.cue_sheet.cues, &payload.cue_ids)?;
             let show_id = show.id.clone();
             touch_show(state, &show_id, &now, false);
@@ -273,7 +293,11 @@ pub fn dispatch_command(
         }
         "cue.bulkGenerate" => {
             let payload: BulkGenerateCuesPayload = decode(envelope.payload)?;
-            let show = active_show_mut(state, payload.show_definition_id.as_deref())?;
+            let show = active_show_mut(
+                state,
+                payload.show_definition_id.as_deref(),
+                envelope.expected_revision,
+            )?;
             let entity_ids = match &payload.entity_type {
                 EntityType::People => show
                     .typed_entities
@@ -322,6 +346,9 @@ pub fn dispatch_command(
         "cue.previewStill" => {
             let payload: CueStillRequestPayload = decode(envelope.payload)?;
             let show = active_show_for_id(state, payload.show_definition_id.as_deref())?;
+            if let Some(expected) = envelope.expected_revision {
+                require_revision(show.revision, expected)?;
+            }
             let cue = show
                 .cue_sheet
                 .cues
@@ -332,7 +359,11 @@ pub fn dispatch_command(
         }
         "templateInstance.upsert" => {
             let payload: TemplateInstancePayload = decode(envelope.payload)?;
-            let show = active_show_mut(state, payload.show_definition_id.as_deref())?;
+            let show = active_show_mut(
+                state,
+                payload.show_definition_id.as_deref(),
+                envelope.expected_revision,
+            )?;
             if let Some(existing) = show
                 .template_instances
                 .iter_mut()
@@ -362,7 +393,11 @@ pub fn dispatch_command(
         }
         "templateInstance.delete" => {
             let payload: DeleteTemplateInstancePayload = decode(envelope.payload)?;
-            let show = active_show_mut(state, payload.show_definition_id.as_deref())?;
+            let show = active_show_mut(
+                state,
+                payload.show_definition_id.as_deref(),
+                envelope.expected_revision,
+            )?;
             show.template_instances
                 .retain(|instance| instance.id != payload.template_instance_id);
             for cue in &mut show.cue_sheet.cues {
@@ -389,7 +424,8 @@ pub fn dispatch_command(
         }
         "entity.upsert" => {
             let payload: TypedEntityPayload = decode(envelope.payload)?;
-            let (show_id, message, value) = upsert_entity(state, payload)?;
+            let (show_id, message, value) =
+                upsert_entity(state, payload, envelope.expected_revision)?;
             touch_show(state, &show_id, &now, true);
             push_operation(
                 state,
@@ -405,7 +441,11 @@ pub fn dispatch_command(
         }
         "entity.delete" => {
             let payload: DeleteTypedEntityPayload = decode(envelope.payload)?;
-            let show = active_show_mut(state, payload.show_definition_id.as_deref())?;
+            let show = active_show_mut(
+                state,
+                payload.show_definition_id.as_deref(),
+                envelope.expected_revision,
+            )?;
             delete_entity(show, &payload.entity_type, &payload.entity_id)?;
             let show_id = show.id.clone();
             touch_show(state, &show_id, &now, true);
@@ -424,7 +464,7 @@ pub fn dispatch_command(
         "data.import" => {
             let payload: DataImportPayload = decode(envelope.payload)?;
             let request = data_request(payload);
-            let show = active_show_mut(state, None)?;
+            let show = active_show_mut(state, None, envelope.expected_revision)?;
             let report = apply_import(show, request).map_err(data_error)?;
             let show_id = show.id.clone();
             touch_show(state, &show_id, &now, true);
@@ -722,10 +762,16 @@ fn check_expected_revision(
         || envelope.command.starts_with("warningOverride.")
     {
         active_run(state)?.revisions.runtime_revision
-    } else {
+    } else if envelope.command == "project.createShow" {
         active_show(state)?.revision
+    } else {
+        // Show commands check the decoded target at lookup, before editing it.
+        return Ok(());
     };
+    require_revision(actual, expected)
+}
 
+fn require_revision(actual: u64, expected: u64) -> Result<(), CommandError> {
     if actual == expected {
         Ok(())
     } else {
@@ -1030,20 +1076,22 @@ fn active_show_for_id<'a>(
 fn active_show_mut<'a>(
     state: &'a mut RuntimeState,
     show_id: Option<&str>,
+    expected_revision: Option<u64>,
 ) -> Result<&'a mut ShowDefinition, CommandError> {
-    if let Some(show_id) = show_id {
-        return state
-            .project
-            .show_definitions
+    let shows = &mut state.project.show_definitions;
+    let show = match show_id {
+        Some(id) => shows
             .iter_mut()
-            .find(|show| show.id == show_id)
-            .ok_or_else(|| CommandError::new(StatusCode::NOT_FOUND, "ShowDefinition not found"));
+            .find(|show| show.id == id)
+            .ok_or_else(|| CommandError::new(StatusCode::NOT_FOUND, "ShowDefinition not found"))?,
+        None => shows
+            .first_mut()
+            .ok_or_else(|| CommandError::new(StatusCode::CONFLICT, "No active ShowDefinition"))?,
+    };
+    if let Some(expected) = expected_revision {
+        require_revision(show.revision, expected)?;
     }
-    state
-        .project
-        .show_definitions
-        .first_mut()
-        .ok_or_else(|| CommandError::new(StatusCode::CONFLICT, "No active ShowDefinition"))
+    Ok(show)
 }
 
 fn active_run(state: &RuntimeState) -> Result<&RunSession, CommandError> {
@@ -1212,13 +1260,14 @@ fn reorder_cues(cues: &mut Vec<Cue>, cue_ids: &[String]) -> Result<(), CommandEr
 fn upsert_entity(
     state: &mut RuntimeState,
     payload: TypedEntityPayload,
+    expected_revision: Option<u64>,
 ) -> Result<(String, String, Value), CommandError> {
     match payload {
         TypedEntityPayload::People {
             show_definition_id,
             entity,
         } => {
-            let show = active_show_mut(state, show_definition_id.as_deref())?;
+            let show = active_show_mut(state, show_definition_id.as_deref(), expected_revision)?;
             if let Some(existing) = show
                 .typed_entities
                 .people
@@ -1239,7 +1288,7 @@ fn upsert_entity(
             show_definition_id,
             entity,
         } => {
-            let show = active_show_mut(state, show_definition_id.as_deref())?;
+            let show = active_show_mut(state, show_definition_id.as_deref(), expected_revision)?;
             if let Some(existing) = show
                 .typed_entities
                 .sessions
@@ -1260,7 +1309,7 @@ fn upsert_entity(
             show_definition_id,
             entity,
         } => {
-            let show = active_show_mut(state, show_definition_id.as_deref())?;
+            let show = active_show_mut(state, show_definition_id.as_deref(), expected_revision)?;
             if let Some(existing) = show
                 .typed_entities
                 .sponsors
