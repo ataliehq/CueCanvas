@@ -946,3 +946,60 @@ th {
     min-height: auto;
   }
 }
+
+.recovery-dialog {
+  width: min(460px, 92vw);
+  border: 0;
+  border-radius: 14px;
+  padding: 24px;
+  color: #17202f;
+  box-shadow: 0 20px 64px #11182742;
+  overflow-wrap: anywhere;
+}
+
+.recovery-dialog::backdrop {
+  background: #11182785;
+}
+.recovery-dialog h2 {
+  margin: 0;
+  font-size: 21px;
+}
+.recovery-dialog p {
+  line-height: 1.5;
+  font-size: 14px;
+}
+.recovery-details {
+  color: #475569;
+  background: #f3f5f8;
+  padding: 10px;
+  border-radius: 6px;
+}
+.recovery-dialog [role="alert"] {
+  color: #b42318;
+}
+.recovery-dialog footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 22px;
+}
+.recovery-dialog button {
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: white;
+  color: #17202f;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.recovery-dialog button:last-child {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  color: white;
+}
+.recovery-dialog button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}

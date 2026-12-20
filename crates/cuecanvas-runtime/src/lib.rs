@@ -21,6 +21,7 @@ use axum::{
 mod autosave;
 pub use autosave::finish_autosaves;
 mod commands;
+mod recovery;
 
 use cuecanvas_data::{DataImportReport, DataImportRequest};
 use cuecanvas_engine::demo_project;
@@ -56,6 +57,7 @@ pub struct RuntimeState {
     pub security: RuntimeSecurityConfig,
     rate_limits: BTreeMap<String, RateLimitBucket>,
     autosave: autosave::Queue,
+    recovery: Option<recovery::Offer>,
     overlay_clients: usize,
     pub obs_last_response: Option<ObsSetupResponse>,
     pub event_tx: broadcast::Sender<RuntimeEvent>,
@@ -72,6 +74,7 @@ impl Default for RuntimeState {
             security: RuntimeSecurityConfig::default(),
             rate_limits: BTreeMap::new(),
             autosave: autosave::Queue::default(),
+            recovery: None,
             overlay_clients: 0,
             obs_last_response: None,
             event_tx,
@@ -90,6 +93,7 @@ impl RuntimeState {
             security: RuntimeSecurityConfig::default(),
             rate_limits: BTreeMap::new(),
             autosave: autosave::Queue::default(),
+            recovery: None,
             overlay_clients: 0,
             obs_last_response: None,
             event_tx,
@@ -177,6 +181,7 @@ pub fn app(state: SharedRuntimeState) -> Router {
         .route("/api/obs/apply", post(obs_apply))
         .route("/api/obs/verify", post(obs_verify))
         .route("/api/recovery/candidates", get(recovery_candidates))
+        .route("/api/recovery/select", post(recovery::select))
         .route("/api/project/save", post(save_project))
         .route("/api/project/open", post(open_project))
         .route("/api/external-input/update", post(external_input_update))
@@ -477,7 +482,9 @@ async fn recovery_candidates(
         })
     })
     .collect::<Vec<_>>();
-    Ok(Json(json!({ "candidates": candidates })))
+    Ok(Json(
+        json!({ "candidates": candidates, "offer": state.recovery.as_ref().map(recovery::Offer::summary) }),
+    ))
 }
 
 async fn save_project(
@@ -521,6 +528,7 @@ async fn open_project(
     }
 
     let loaded = load_project_package(&package_dir).map_err(project_io_error)?;
+    let offer = recovery::Offer::read(&package_dir, &loaded);
 
     let project = {
         let mut state = state.lock().await;
@@ -531,6 +539,7 @@ async fn open_project(
         state.sync_selected_output();
         state.package_dir = Some(package_dir.clone());
         autosave::package_changed(&mut state);
+        state.recovery = offer;
         state.project.clone()
     };
 
@@ -1004,8 +1013,8 @@ async fn overlay_program_ws(
                             }
                             sent_id = Some(payload.id.clone());
                         }
-                        Ok(_) => {}
-                        Err(broadcast::error::RecvError::Lagged(_)) => {
+                        Ok(RuntimeEvent::AutosaveChanged { ref payload, .. }) if payload["restored"] != true => {}
+                        Ok(RuntimeEvent::AutosaveChanged { .. }) | Err(broadcast::error::RecvError::Lagged(_)) => {
                             let snapshot = {
                                 let state = state.lock().await;
                                 rx = state.event_tx.subscribe();
@@ -1020,6 +1029,7 @@ async fn overlay_program_ws(
                             }
                             sent_id = snapshot.map(|program| program.id);
                         }
+                        Ok(_) => {}
                         Err(broadcast::error::RecvError::Closed) => break,
                     }
                 }
