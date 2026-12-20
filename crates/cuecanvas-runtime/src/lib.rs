@@ -19,6 +19,7 @@ use axum::{
     routing::{get, post},
 };
 mod autosave;
+pub use autosave::finish_autosaves;
 mod commands;
 
 use cuecanvas_data::{DataImportReport, DataImportRequest};

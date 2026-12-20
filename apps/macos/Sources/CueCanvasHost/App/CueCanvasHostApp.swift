@@ -2,7 +2,8 @@ import SwiftUI
 
 @main
 struct CueCanvasHostApp: App {
-    @StateObject private var runtime = RuntimeController()
+    @NSApplicationDelegateAdaptor(HostDelegate.self) private var delegate
+    private var runtime: RuntimeController { delegate.runtime }
 
     var body: some Scene {
         WindowGroup("CueCanvas", id: "main") {
@@ -38,5 +39,23 @@ struct CueCanvasHostApp: App {
         Settings {
             SettingsView(runtime: runtime)
         }
+    }
+}
+
+@MainActor
+final class HostDelegate: NSObject, NSApplicationDelegate {
+    let runtime = RuntimeController()
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let waiting = runtime.stopForQuit { success in
+            if !success {
+                let alert = NSAlert()
+                alert.messageText = "Runtime stopped with an error"
+                alert.informativeText = "The latest recovery snapshot may be incomplete."
+                alert.runModal()
+            }
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return waiting ? .terminateLater : .terminateNow
     }
 }

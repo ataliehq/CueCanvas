@@ -1,9 +1,20 @@
 use anyhow::Context;
-use cuecanvas_runtime::{addr_for_port, app, default_state};
+use cuecanvas_runtime::{addr_for_port, app, default_state, finish_autosaves};
 use tokio::net::TcpListener;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    #[cfg(unix)]
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    let shutdown = async move {
+        #[cfg(unix)]
+        tokio::select! {
+            _ = terminate.recv() => {},
+            _ = tokio::signal::ctrl_c() => {},
+        }
+        #[cfg(not(unix))]
+        let _ = tokio::signal::ctrl_c().await;
+    };
     let addr = addr_for_port(configured_port());
     let state = default_state();
     let tokens = { state.lock().await.tokens.clone() };
@@ -19,10 +30,13 @@ async fn main() -> anyhow::Result<()> {
         "Program overlay URL: http://{actual_addr}/overlay/program?token={}",
         tokens.overlay_token
     );
-    axum::serve(listener, app(state))
+    let result = axum::serve(listener, app(state.clone()))
+        .with_graceful_shutdown(shutdown)
+        .await;
+    finish_autosaves(&state)
         .await
-        .context("CueCanvas runtime failed")?;
-    Ok(())
+        .context("Runtime shutdown failed")?;
+    result.context("CueCanvas runtime failed")
 }
 
 fn configured_port() -> u16 {
