@@ -489,12 +489,15 @@ async fn open_project(
     {
         let state = state.lock().await;
         require_editor(&headers, &auth, &state.tokens)?;
+        commands::check_live_state_policy(&state, "project.open").map_err(command_error)?;
     }
 
     let project = load_project_package(&package_dir).map_err(project_io_error)?;
 
     {
         let mut state = state.lock().await;
+        // Live may have started while the package was loading.
+        commands::check_live_state_policy(&state, "project.open").map_err(command_error)?;
         state.command_results.clear();
         state.project = project.clone();
         state.package_dir = Some(package_dir.clone());
@@ -2465,6 +2468,129 @@ mod tests {
             let response = post_command(app.clone(), &tokens, command).await;
             assert_eq!(response.status(), StatusCode::NOT_FOUND);
         }
+        assert_eq!(state.lock().await.project, before);
+    }
+
+    #[tokio::test]
+    async fn opening_a_run_selects_its_show_and_protects_inactive_output() {
+        let tokens = RuntimeTokens::for_tests();
+        let state = connected_state_with_tokens(tokens.clone());
+        let app = app(state.clone());
+        let committed = commit_demo_program(app.clone(), &tokens).await;
+        let original = state.lock().await.project.run_sessions[0].clone();
+        let create = json!({
+            "command":"project.createShow", "idempotencyKey":"create-second", "actor":Actor::local_user(),
+            "payload":{"name":"Second", "stage":{"width":1280,"height":720}}
+        });
+        assert_eq!(
+            post_command(app.clone(), &tokens, create.clone())
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        let before = state.lock().await.project.clone();
+        assert_ne!(before.run_sessions[0].id, original.id);
+        assert_eq!(
+            before.run_sessions[0].show_definition_id,
+            before.show_definitions[0].id
+        );
+        assert_eq!(
+            before.run_sessions[0].live_state,
+            cuecanvas_model::LiveState::Setup
+        );
+        let clear = json!({
+            "command":"live.clear","actor":Actor::local_user(),"idempotencyKey":"inactive-clear",
+            "payload":{"runSessionId":original.id,"outputTargetId":"output-program-obs"}
+        });
+        assert_eq!(
+            post_command(app.clone(), &tokens, clear).await.status(),
+            StatusCode::CONFLICT
+        );
+        assert_eq!(state.lock().await.project, before);
+        let open = json!({"command":"run.open","actor":Actor::local_user(),"payload":{"runSessionId":original.id}});
+        assert_eq!(
+            post_command(app.clone(), &tokens, open).await.status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            post_command(app, &tokens, create).await.status(),
+            StatusCode::OK
+        );
+        let guard = state.lock().await;
+        assert_eq!(guard.project.run_sessions.len(), 2);
+        assert_eq!(guard.project.show_definitions.len(), 2);
+        let run = &guard.project.run_sessions[0];
+        assert_eq!(run.id, original.id);
+        assert_eq!(
+            guard.project.show_definitions[0].id,
+            original.show_definition_id
+        );
+        assert_eq!(run.program_snapshot.as_ref(), Some(&committed));
+    }
+
+    #[tokio::test]
+    async fn live_running_blocks_project_open_before_disk_access() {
+        let tokens = RuntimeTokens::for_tests();
+        let state = connected_state_with_tokens(tokens.clone());
+        state.lock().await.project.run_sessions[0].live_state =
+            cuecanvas_model::LiveState::LiveRunning;
+        let before = state.lock().await.project.clone();
+        let response = app(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/project/open")
+                    .header("x-cuecanvas-editor-token", &tokens.editor_token)
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({"packageDir":temp_package_dir("not-opened")}).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        assert_eq!(state.lock().await.project, before);
+    }
+
+    #[tokio::test]
+    async fn invalid_run_selection_is_atomic() {
+        let tokens = RuntimeTokens::for_tests();
+        let state = connected_state_with_tokens(tokens.clone());
+        let app = app(state.clone());
+        let before = state.lock().await.project.clone();
+        let mut supplied = before.run_sessions[0].clone();
+        supplied.id = "new-run".into();
+        supplied.show_definition_id = "missing".into();
+        for (id, status) in [
+            ("different", StatusCode::BAD_REQUEST),
+            ("new-run", StatusCode::NOT_FOUND),
+        ] {
+            let cmd = json!({"command":"run.open","actor":Actor::local_user(),
+                "payload":{"runSessionId":id,"runSession":supplied}});
+            assert_eq!(
+                post_command(app.clone(), &tokens, cmd).await.status(),
+                status
+            );
+            assert_eq!(state.lock().await.project, before);
+        }
+    }
+
+    #[tokio::test]
+    async fn opening_an_ambiguous_legacy_run_does_not_pick_the_first_match() {
+        let tokens = RuntimeTokens::for_tests();
+        let state = connected_state_with_tokens(tokens.clone());
+        let duplicate = state.lock().await.project.run_sessions[0].clone();
+        let cmd = json!({"command":"run.open","actor":Actor::local_user(),
+            "payload":{"runSessionId":duplicate.id}});
+        state.lock().await.project.run_sessions.push(duplicate);
+        let before = state.lock().await.project.clone();
+        assert_eq!(
+            post_command(app(state.clone()), &tokens, cmd)
+                .await
+                .status(),
+            StatusCode::CONFLICT
+        );
         assert_eq!(state.lock().await.project, before);
     }
 

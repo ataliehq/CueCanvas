@@ -98,6 +98,18 @@ The Rust test checks the JSON structure in CI. The editor derives command
 names from the snapshot at compile time. For `entity.upsert`, both the
 editor and runtime exercise [the same fixtures](../fixtures/entity-upsert.json).
 
+## Run selection
+
+Creating a show starts a uniquely identified run in Setup. Send `run.open`
+with a `runSessionId` to select an existing run and its show together. When
+supplying a full `runSession`, its ID must match the requested ID and its
+show must exist. A run cannot be moved between shows.
+
+Live commands and warning overrides target the active run. An explicit
+inactive run ID returns 409. Project and run switches are blocked during
+LiveRunning. If a legacy package contains duplicate run IDs, opening an
+ambiguous ID returns 409 without changing the selection.
+
 ## Data Import Route
 
 `POST /api/data/import` is an editor-token-only route for People, Sessions, and
