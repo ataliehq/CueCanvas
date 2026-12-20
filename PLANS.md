@@ -47,6 +47,9 @@ Implemented and tested:
 - Editor mutations queue a full recovery snapshot once a package is
   selected. Completion and failure events report the outcome. Explicit
   saves remain independent of the recovery candidate.
+- Normal termination drains pending recovery writes. The editor offers
+  newer full snapshots on open and refreshes connected overlays only on
+  explicit recovery. A crash drill verified Take, restart and recovery.
 - The runtime overlay reconnects after socket closure. Connection events
   track the first client joining and the last client leaving.
 - Run selection and package loading use live overlay connections. Tests
@@ -58,8 +61,7 @@ Remaining:
 - Verify that all mutations validate input before updating state, including
   warning overrides, asset references and output target settings.
 - Complete operation logging, derived state rebuilds, preflight updates,
-  and event delivery across all mutation routes. Verify autosave during
-  shutdown and recovery selection.
+  and event delivery across all mutation routes.
 - Verify persistence and broadcast behaviour for `preflight.changed`,
   `operation.logged`, `overlay.connectionChanged`, `overlay.rendered`,
   `runtime.error` and `autosave.changed`.
@@ -155,7 +157,8 @@ Goal: make `.cuecanvas` project packages robust enough for event use.
   command log JSONL, and recovery info.
 - Add migration framework with format-version checks and unknown extension
   metadata preservation.
-- Add autosave rotation, stale temp cleanup, and recovery candidate selection.
+- Add autosave rotation and stale temporary file cleanup. Selection of the
+  latest full recovery snapshot is available.
 - Add project open/save/save-as UX in the macOS host and editor.
 - Add canonical path validation for package assets, fonts, imports, and saves.
 - Avoid storing OBS passwords or local tokens in project JSON.

@@ -176,6 +176,7 @@ export type Sponsor = {
 export type TypedEntity = Person | Session | Sponsor;
 
 export type RunSession = {
+  previewSnapshot?: PreviewSnapshot | null;
   id: string;
   liveState: LiveState;
   outputConnectionState?: "disconnected" | "connected" | "degraded";

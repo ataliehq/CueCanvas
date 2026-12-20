@@ -30,6 +30,11 @@ struct Job {
 }
 
 pub(super) fn package_changed(state: &mut RuntimeState) {
+    selection_changed(state, false);
+}
+
+pub(super) fn selection_changed(state: &mut RuntimeState, restored: bool) {
+    state.recovery = None;
     state.autosave.generation += 1;
     let revision = state
         .project
@@ -40,7 +45,7 @@ pub(super) fn package_changed(state: &mut RuntimeState) {
     let _ = state.event_tx.send(RuntimeEvent::AutosaveChanged {
         source: Actor::System,
         revision,
-        payload: json!({"status": "ready", "packageDir": state.package_dir}),
+        payload: json!({"status": "ready", "packageDir": state.package_dir, "restored": restored}),
     });
 }
 
@@ -48,6 +53,7 @@ pub(super) fn schedule(shared: &SharedRuntimeState, state: &mut RuntimeState, re
     let Some(package) = &state.package_dir else {
         return;
     };
+    state.recovery = None;
     let queue = &mut state.autosave;
     // Only the latest pending edit per package needs a write. A job already
     // writing finishes first, so an older snapshot never overtakes a newer one.

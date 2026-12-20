@@ -226,6 +226,20 @@ An unsaved project reports `notConfigured`. A failed write also emits
 write or package selection.
 
 `GET /api/recovery/candidates` lists the snapshot as `latest.runtime`.
-Opening the package still reads the last explicit save. The snapshot is a
-recovery candidate and may predate that save. There is no automatic restore.
-An abrupt shutdown can interrupt a pending write. Use Save before quitting.
+Opening a package loads the explicit save. The editor also receives an
+optional `offer` from the candidates endpoint when a different, readable
+full snapshot is newer than `project.json` and matches the project ID,
+format version and active show/run. Linked recovery files are skipped.
+The runtime holds that version in memory for the current selection.
+
+Editors can send `POST /api/recovery/select` with the returned `offerId`
+and a `choice` of `saved` or `autosave`. Use the value of `offer.id` for
+`offerId`. The response is 204. Each choice is single-use. Another edit,
+save or open expires the offer and a stale selection returns 409.
+Keeping the explicit save leaves the recovery file available on reopen.
+
+Restoring updates the editor and connected Program overlays without
+writing the manual save. A running live session blocks restoration.
+Recovered armed or running sessions enter Recovering. Review the output
+and save explicitly to keep the recovered version. A forced shutdown
+can interrupt a pending write.

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import {
   Activity,
@@ -98,7 +98,99 @@ type CueDraft = {
   operatorNotes: string;
 };
 
+type RecoveryOffer = {
+  id: string;
+  modifiedMs: number;
+  showName: string;
+  programRevision: number;
+  operationCount: number;
+};
+
+function RecoveryDialog({
+  offer,
+  onSelect,
+}: {
+  offer: RecoveryOffer;
+  onSelect: (choice: "saved" | "autosave") => Promise<void>;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const node = dialog.current!;
+    node.showModal();
+    return () => node.close();
+  }, []);
+  async function choose(choice: "saved" | "autosave") {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await onSelect(choice);
+    } catch (reason) {
+      setError(
+        reason instanceof Error
+          ? reason.message
+          : "Could not select a version.",
+      );
+      setBusy(false);
+    }
+  }
+  return (
+    <dialog
+      ref={dialog}
+      className="recovery-dialog"
+      aria-labelledby="recovery-title"
+      onCancel={(event) => {
+        event.preventDefault();
+        void choose("saved");
+      }}
+    >
+      <h2 id="recovery-title">Recover unsaved changes?</h2>
+      <p>
+        A newer autosave for <strong>{offer.showName}</strong> is available from{" "}
+        <time dateTime={new Date(offer.modifiedMs).toISOString()}>
+          {new Date(offer.modifiedMs).toLocaleString()}
+        </time>
+        .
+      </p>
+      <p className="recovery-details">
+        Program revision {offer.programRevision} · {offer.operationCount} logged
+        operations
+      </p>
+      <p>
+        Recovery replaces the editor contents and updates connected Program
+        outputs. The saved file stays unchanged until you save.
+      </p>
+      {error && <p role="alert">{error}</p>}
+      <footer>
+        <button disabled={busy} onClick={() => void choose("saved")}>
+          Keep saved version
+        </button>
+        <button disabled={busy} onClick={() => void choose("autosave")}>
+          Recover autosave
+        </button>
+      </footer>
+    </dialog>
+  );
+}
+
 export function App() {
+  const [recovery, setRecovery] = useState<RecoveryOffer | null>(null);
+  const recoveryRequest = useRef(0);
+  const checkRecovery = useCallback(async () => {
+    const id = ++recoveryRequest.current;
+    try {
+      const response = await fetch(`${runtimeBase}/api/recovery/candidates`, {
+        headers: editorAuthHeaders,
+      });
+      if (!response.ok) throw new Error(await readError(response));
+      const body = await response.json();
+      if (id === recoveryRequest.current) setRecovery(body.offer ?? null);
+    } catch {
+      if (id === recoveryRequest.current)
+        setStatus("Could not check for unsaved changes.");
+    }
+  }, []);
   const [project, setProject] = useState<ProjectPackage | null>(null);
   const [selectedCueId, setSelectedCueId] = useState<string>("cue-001");
   const [selectedTemplateDefinitionId, setSelectedTemplateDefinitionId] =
@@ -234,7 +326,9 @@ export function App() {
       ]);
       if (!projectResponse.ok)
         throw new Error("Runtime project API is unavailable");
-      setProject(await projectResponse.json());
+      const current: ProjectPackage = await projectResponse.json();
+      setProject(current);
+      setPreview(current.runSessions[0]?.previewSnapshot ?? null);
       if (snapshotResponse.ok) {
         setProgram(await snapshotResponse.json());
       }
@@ -303,12 +397,18 @@ export function App() {
       socket = new WebSocket(
         `${protocol}://${window.location.host}/ws/editor${query}`,
       );
+      socket.onopen = () => void checkRecovery();
       socket.onmessage = (event) => {
         const message = JSON.parse(event.data) as RuntimeEvent;
         if (message.event === "autosaveChanged") {
           const status = message.payload.status;
           if (status !== "scheduled") setAutosaveFailed(status === "failed");
+          if (status === "scheduled") {
+            ++recoveryRequest.current;
+            setRecovery(null);
+          }
           if (status !== "ready") return;
+          void checkRecovery();
         }
         if (message.event === "previewChanged") {
           setPreview(message.payload as PreviewSnapshot);
@@ -331,8 +431,9 @@ export function App() {
       closed = true;
       if (retry) window.clearTimeout(retry);
       socket?.close();
+      ++recoveryRequest.current;
     };
-  }, [loadProject]);
+  }, [loadProject, checkRecovery]);
 
   useEffect(() => {
     if (!show) return;
@@ -738,6 +839,30 @@ export function App() {
 
   return (
     <main className="app-shell">
+      {recovery && !isLiveRunning && (
+        <RecoveryDialog
+          key={recovery.id}
+          offer={recovery}
+          onSelect={async (choice) => {
+            const response = await fetch(`${runtimeBase}/api/recovery/select`, {
+              method: "POST",
+              headers: {
+                ...editorAuthHeaders,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({ offerId: recovery.id, choice }),
+            });
+            if (!response.ok) {
+              if (response.status === 409) await checkRecovery();
+              throw new Error(await readError(response));
+            }
+            setRecovery((current) =>
+              current?.id === recovery.id ? null : current,
+            );
+            await loadProject();
+          }}
+        />
+      )}
       <aside className="sidebar" aria-label="Cue sheet">
         <div className="brand">
           <MonitorUp size={22} />
