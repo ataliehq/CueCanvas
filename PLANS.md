@@ -47,6 +47,8 @@ Implemented and tested:
 - Editor mutations queue a full recovery snapshot once a package is
   selected. Completion and failure events report the outcome. Explicit
   saves remain independent of the recovery candidate.
+- The runtime overlay reconnects after socket closure. Connection events
+  track the first client joining and the last client leaving.
 
 Remaining:
 
@@ -200,7 +202,7 @@ Goal: make OBS Browser Source setup part of the product experience.
 - Add Test Pattern command and UI.
 - Keep OBS Scene Binding out of MVP.
 - Add mocked OBS WebSocket tests in CI.
-- Add release-candidate manual OBS verification checklist.
+- Follow the [OBS verification checklist](docs/obs-verification.md) for release candidates.
 
 Verification gate:
 

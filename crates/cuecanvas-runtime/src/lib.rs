@@ -55,6 +55,7 @@ pub struct RuntimeState {
     pub security: RuntimeSecurityConfig,
     rate_limits: BTreeMap<String, RateLimitBucket>,
     autosave: autosave::Queue,
+    overlay_clients: usize,
     pub obs_last_response: Option<ObsSetupResponse>,
     pub event_tx: broadcast::Sender<RuntimeEvent>,
     pub command_results: BTreeMap<String, RuntimeCommandResponse>,
@@ -70,6 +71,7 @@ impl Default for RuntimeState {
             security: RuntimeSecurityConfig::default(),
             rate_limits: BTreeMap::new(),
             autosave: autosave::Queue::default(),
+            overlay_clients: 0,
             obs_last_response: None,
             event_tx,
             command_results: BTreeMap::new(),
@@ -87,6 +89,7 @@ impl RuntimeState {
             security: RuntimeSecurityConfig::default(),
             rate_limits: BTreeMap::new(),
             autosave: autosave::Queue::default(),
+            overlay_clients: 0,
             obs_last_response: None,
             event_tx,
             command_results: BTreeMap::new(),
@@ -803,11 +806,6 @@ async fn overlay_program_html(
       const token = __CUECANVAS_OVERLAY_TOKEN__;
       const query = token ? `?token=${encodeURIComponent(token)}` : '';
       let ws = null;
-      async function loadSnapshot() {
-        const res = await fetch('/api/overlay/program/snapshot' + query);
-        const snapshot = await res.json();
-        render(snapshot && snapshot.overlayState ? snapshot.overlayState : { items: [] });
-      }
       function ackRendered(state) {
         if (ws && ws.readyState === WebSocket.OPEN) {
           ws.send(JSON.stringify({ event: 'overlay.rendered', programRevision: state.programRevision }));
@@ -848,13 +846,16 @@ async fn overlay_program_html(
         }
         ackRendered(state);
       }
-      loadSnapshot();
-      const protocol = location.protocol === 'https:' ? 'wss' : 'ws';
-      ws = new WebSocket(`${protocol}://${location.host}/ws/overlay/program${query}`);
-      ws.onmessage = event => {
-        const snapshot = JSON.parse(event.data);
-        if (snapshot && snapshot.overlayState) render(snapshot.overlayState);
-      };
+      function connect() {
+        const protocol = location.protocol === 'https:' ? 'wss' : 'ws';
+        ws = new WebSocket(`${protocol}://${location.host}/ws/overlay/program${query}`);
+        ws.onmessage = event => {
+          const snapshot = JSON.parse(event.data);
+          render(snapshot?.overlayState ?? { items: [] });
+        };
+        ws.onclose = () => setTimeout(connect, 1000);
+      }
+      connect();
     </script>
   </body>
 </html>"#
@@ -920,32 +921,20 @@ async fn overlay_program_ws(
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Result<Response<axum::body::Body>, (StatusCode, Json<Value>)> {
-    let mut rx = {
-        let mut state = state.lock().await;
+    {
+        let state = state.lock().await;
         require_overlay(&headers, &auth, &state.tokens)?;
-        mark_overlay_connected(&mut state.project);
-        let revision = state
-            .project
-            .run_sessions
-            .first()
-            .map(|run| run.revisions.runtime_revision)
-            .unwrap_or_default();
-        let _ = state.event_tx.send(RuntimeEvent::OverlayConnectionChanged {
-            source: Actor::System,
-            revision,
-            payload: json!({ "state": "connected" }),
-        });
-        state.event_tx.subscribe()
-    };
+    }
 
     Ok(ws.on_upgrade(move |mut socket| async move {
-        let snapshot = {
-            let state = state.lock().await;
-            state
-                .project
-                .run_sessions
-                .first()
-                .and_then(|run| run.program_snapshot.clone())
+        // Subscribe and read the snapshot under one lock so updates cannot
+        // fall between the two or replay an older frame after the snapshot.
+        let (mut rx, snapshot) = {
+            let mut state = state.lock().await;
+            state.overlay_joined();
+            let snapshot = state.project.run_sessions.first()
+                .and_then(|run| run.program_snapshot.clone());
+            (state.event_tx.subscribe(), snapshot)
         };
         if let Ok(text) = serde_json::to_string(&snapshot) {
             let _ = socket.send(Message::Text(text)).await;
@@ -1009,20 +998,40 @@ async fn overlay_program_ws(
             }
         }
 
-        let mut state = state.lock().await;
-        mark_overlay_disconnected(&mut state.project);
-        let revision = state
+        state.lock().await.overlay_left();
+    }))
+}
+
+impl RuntimeState {
+    fn overlay_joined(&mut self) {
+        self.overlay_clients += 1;
+        if self.overlay_clients == 1 {
+            mark_overlay_connected(&mut self.project);
+            self.send_overlay_connection("connected");
+        }
+    }
+
+    fn overlay_left(&mut self) {
+        self.overlay_clients -= 1;
+        if self.overlay_clients == 0 {
+            mark_overlay_disconnected(&mut self.project);
+            self.send_overlay_connection("disconnected");
+        }
+    }
+
+    fn send_overlay_connection(&self, connection: &str) {
+        let revision = self
             .project
             .run_sessions
             .first()
             .map(|run| run.revisions.runtime_revision)
             .unwrap_or_default();
-        let _ = state.event_tx.send(RuntimeEvent::OverlayConnectionChanged {
+        let _ = self.event_tx.send(RuntimeEvent::OverlayConnectionChanged {
             source: Actor::System,
             revision,
-            payload: json!({ "state": "disconnected" }),
+            payload: json!({ "state": connection }),
         });
-    }))
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -3369,6 +3378,36 @@ mod tests {
                 "customCss": "html, body { margin: 0; background: transparent; overflow: hidden; }"
             }
         })
+    }
+
+    #[test]
+    fn overlay_reloads_only_broadcast_first_join_and_last_departure() {
+        let mut state = RuntimeState::default();
+        let mut events = state.event_tx.subscribe();
+        state.overlay_joined();
+        let revision = state.project.run_sessions[0].revisions.runtime_revision;
+        assert!(
+            matches!(events.try_recv(), Ok(RuntimeEvent::OverlayConnectionChanged { payload, .. }) if payload["state"] == "connected")
+        );
+        state.overlay_joined();
+        state.overlay_left();
+        assert!(overlay_connected(&state.project));
+        assert_eq!(
+            revision,
+            state.project.run_sessions[0].revisions.runtime_revision
+        );
+        assert!(events.try_recv().is_err());
+        state.overlay_left();
+        assert!(!overlay_connected(&state.project));
+        assert!(
+            matches!(events.try_recv(), Ok(RuntimeEvent::OverlayConnectionChanged { payload, revision: r, .. }) if payload["state"] == "disconnected" && r == revision + 1)
+        );
+        state.overlay_joined();
+        assert!(overlay_connected(&state.project));
+        assert_eq!(
+            revision + 2,
+            state.project.run_sessions[0].revisions.runtime_revision
+        );
     }
 
     fn overlay_ws_request(uri: &str) -> Request<Body> {
