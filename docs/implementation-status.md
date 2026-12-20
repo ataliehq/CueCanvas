@@ -38,13 +38,16 @@ the project foundation and a verified vertical slice.
 - XcodeGen-managed SwiftUI host with runtime process launch, token capture,
   health polling, Keychain-backed tokens, File Open/Save/Save As plumbing, and a
   project-local build-and-run script.
+- Authenticated OBS WebSocket setup and Browser Source creation, updates and
+  verification. Apply preserves hidden items and rejects unrelated inputs.
+  Visibility checks cover direct items in the selected scene. Nested groups,
+  current Program composition and pixel output require manual verification.
 
 ## Not Yet Implemented
 
 - Full Template, Data, Cue Sheet, Rehearsal, and Live Mode UI.
 - Rich import review/diff, manual column remapping controls, and append/merge
   conflict handling.
-- OBS WebSocket bridge, setup wizard UI, and real Browser Source create/update.
 - Rich recovery candidate UX beyond the runtime recovery route and saved
   autosave metadata.
 - Host header/origin checks and bundled release packaging polish.
