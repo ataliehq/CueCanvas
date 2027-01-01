@@ -13,7 +13,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Branch protection requires these two names.
   checks:
+    name: checks (ubuntu-latest)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -30,6 +32,7 @@ jobs:
         run: nix run .#test-web
 
   macos-rust:
+    name: checks (macos-15)
     runs-on: macos-15
     timeout-minutes: 20
     steps:
