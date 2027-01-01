@@ -110,7 +110,8 @@
               "xcpretty"
             ]);
           webInstall = ''
-            if [ -f pnpm-lock.yaml ] && [ ! -d node_modules ]; then
+            # prettier creates node_modules/.cache, so look for pnpm's own record.
+            if [ -f pnpm-lock.yaml ] && [ ! -f node_modules/.modules.yaml ]; then
               pnpm install --frozen-lockfile
             fi
           '';
